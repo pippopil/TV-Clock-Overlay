@@ -1,0 +1,6 @@
+{
+  "name": "TV Clock Overlay — Android TV",
+  "description": "Постоянные часы поверх всех приложений для Android TV с визуальным напоминанием и сбросом с пульта.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
