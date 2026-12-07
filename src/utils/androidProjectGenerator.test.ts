@@ -30,9 +30,12 @@ test('android project generator produces complete manifest, service, boot receiv
   const workflow = files.find((f) => f.path === '.github/workflows/build-release.yml')!;
   assert.match(workflow.content, /workflow_dispatch:/);
   assert.match(workflow.content, /release_tag:/);
-  assert.match(workflow.content, /android-actions\/setup-android@v3/);
-  assert.match(workflow.content, /gradle\/actions\/setup-gradle@v4/);
-  assert.match(workflow.content, /softprops\/action-gh-release@v2/);
+  assert.match(workflow.content, /actions\/checkout@v5/);
+  assert.match(workflow.content, /actions\/setup-java@v5/);
+  assert.match(workflow.content, /android-actions\/setup-android@v4/);
+  assert.match(workflow.content, /gradle\/actions\/setup-gradle@v6/);
+  assert.match(workflow.content, /actions\/upload-artifact@v6/);
+  assert.match(workflow.content, /softprops\/action-gh-release@v3/);
   assert.match(workflow.content, /TvClockOverlay-AndroidTV\.apk/);
   assert.match(workflow.content, /contents:\s*write/);
 
@@ -71,12 +74,22 @@ test('synced workspace root contains automatic push workflow and materialized an
   const rootDir = process.cwd();
   const rootWorkflowPath = path.join(rootDir, '.github/workflows/build-release.yml');
   assert.ok(fs.existsSync(rootWorkflowPath), 'root .github/workflows/build-release.yml must exist');
+  assert.ok(
+    !fs.existsSync(path.join(rootDir, '.github/workflows/main.yml')),
+    'empty main.yml workflow should not exist'
+  );
 
   const rootWorkflow = fs.readFileSync(rootWorkflowPath, 'utf8');
   assert.match(rootWorkflow, /on:\s*\n\s*push:/);
   assert.match(rootWorkflow, /workflow_dispatch:/);
-  assert.match(rootWorkflow, /gradle -p android-tv assembleDebug --no-daemon/);
-  assert.match(rootWorkflow, /softprops\/action-gh-release@v2/);
+  assert.match(rootWorkflow, /actions\/checkout@v5/);
+  assert.match(rootWorkflow, /actions\/setup-java@v5/);
+  assert.match(rootWorkflow, /android-actions\/setup-android@v4/);
+  assert.match(rootWorkflow, /gradle\/actions\/setup-gradle@v6/);
+  assert.match(rootWorkflow, /actions\/upload-artifact@v6/);
+  assert.match(rootWorkflow, /working-directory: android-tv/);
+  assert.match(rootWorkflow, /gradle assembleDebug --no-daemon --stacktrace/);
+  assert.match(rootWorkflow, /softprops\/action-gh-release@v3/);
   assert.match(rootWorkflow, /TvClockOverlay-AndroidTV\.apk/);
 
   const expectedAndroidFiles = [
