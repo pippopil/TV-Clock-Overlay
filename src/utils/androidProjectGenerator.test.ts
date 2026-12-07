@@ -8,28 +8,57 @@ test('android project generator produces complete manifest, service, boot receiv
     ...DEFAULT_SETTINGS,
     dismissKey: 'LONG_PRESS_BACK',
     opacityPercent: 90,
+    clockFontSizePx: 36,
+    donutIconSizePx: 58,
+    cornerRadiusPx: 24,
   });
 
   const paths = files.map((f) => f.path);
+  assert.ok(paths.includes('.github/workflows/build-release.yml'));
+  assert.ok(paths.includes('gradle/wrapper/gradle-wrapper.properties'));
+  assert.ok(paths.includes('app/proguard-rules.pro'));
   assert.ok(paths.includes('app/src/main/AndroidManifest.xml'));
   assert.ok(paths.includes('app/src/main/java/com/tvclock/overlay/OverlayClockService.kt'));
   assert.ok(paths.includes('app/src/main/java/com/tvclock/overlay/BootReceiver.kt'));
   assert.ok(paths.includes('app/src/main/java/com/tvclock/overlay/RemoteDismissAccessibilityService.kt'));
   assert.ok(paths.includes('app/src/main/res/drawable/ic_homer_donut.xml'));
+  assert.ok(paths.includes('app/src/main/res/drawable/ic_app_launcher.xml'));
+  assert.ok(paths.includes('app/src/main/res/drawable/tv_banner.xml'));
+
+  const workflow = files.find((f) => f.path === '.github/workflows/build-release.yml')!;
+  assert.match(workflow.content, /android-actions\/setup-android@v3/);
+  assert.match(workflow.content, /gradle\/actions\/setup-gradle@v4/);
+  assert.match(workflow.content, /softprops\/action-gh-release@v2/);
+  assert.match(workflow.content, /TvClockOverlay-AndroidTV\.apk/);
+  assert.match(workflow.content, /contents:\s*write/);
 
   const manifest = files.find((f) => f.path.endsWith('AndroidManifest.xml'))!;
   assert.match(manifest.content, /SYSTEM_ALERT_WINDOW/);
   assert.match(manifest.content, /RECEIVE_BOOT_COMPLETED/);
   assert.match(manifest.content, /LEANBACK_LAUNCHER/);
+  assert.match(manifest.content, /@drawable\/ic_app_launcher/);
+  assert.match(manifest.content, /@drawable\/tv_banner/);
 
   const overlay = files.find((f) => f.path.endsWith('OverlayClockService.kt'))!;
   assert.match(overlay.content, /FLAG_NOT_FOCUSABLE/);
   assert.match(overlay.content, /FLAG_NOT_TOUCHABLE/);
   assert.match(overlay.content, /Gravity\.TOP or Gravity\.END/);
+  assert.match(overlay.content, /donutSizeDp/);
+  assert.match(overlay.content, /cornerRadiusDp/);
 
   const remoteService = files.find((f) => f.path.endsWith('RemoteDismissAccessibilityService.kt'))!;
   assert.match(remoteService.content, /event\.isLongPress/);
 
   const prefs = files.find((f) => f.path.endsWith('PrefsManager.kt'))!;
   assert.match(prefs.content, /90/);
+  assert.match(prefs.content, /36/);
+  assert.match(prefs.content, /58/);
+  assert.match(prefs.content, /24/);
+
+  const overlayXml = files.find((f) => f.path.endsWith('overlay_clock.xml'))!;
+  assert.match(overlayXml.content, /36sp/);
+  assert.match(overlayXml.content, /58dp/);
+
+  const overlayBg = files.find((f) => f.path.endsWith('overlay_bg.xml'))!;
+  assert.match(overlayBg.content, /24dp/);
 });

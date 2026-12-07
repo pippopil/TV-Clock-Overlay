@@ -6,8 +6,6 @@ export type RemoteDismissKey =
   | 'LONG_PRESS_BACK'
   | 'KEYCODE_F12';
 
-export type FontScale = 'sm' | 'md' | 'lg';
-
 export type SimulatedTvApp = 'cinema' | 'youtube' | 'clock_menu';
 
 export interface ClockSettings {
@@ -17,7 +15,9 @@ export interface ClockSettings {
   showSeconds: boolean;
   showDate: boolean;
   opacityPercent: number;
-  fontScale: FontScale;
+  clockFontSizePx: number;
+  donutIconSizePx: number;
+  cornerRadiusPx: number;
   edgePaddingPx: number;
   dismissKey: RemoteDismissKey;
   soundEnabled: false;
@@ -87,7 +87,9 @@ export const DEFAULT_SETTINGS: ClockSettings = {
   showSeconds: false,
   showDate: true,
   opacityPercent: 85,
-  fontScale: 'md',
+  clockFontSizePx: 28,
+  donutIconSizePx: 40,
+  cornerRadiusPx: 12,
   edgePaddingPx: 28,
   dismissKey: 'KEYCODE_PROG_RED',
   soundEnabled: false,
@@ -371,3 +373,132 @@ export function createReminderAlert(
     triggered: false,
   };
 }
+
+export type AlertPresetId = 'workday' | 'evening' | 'morning';
+
+export interface AlertPresetItemTemplate {
+  type: AlertType;
+  title: string;
+  minutes?: number;
+  targetTime?: string;
+  repeatDaily?: boolean;
+}
+
+export interface AlertPreset {
+  id: AlertPresetId;
+  label: string;
+  summary: string;
+  items: AlertPresetItemTemplate[];
+}
+
+export const ALERT_PRESETS: AlertPreset[] = [
+  {
+    id: 'workday',
+    label: 'Рабочее время',
+    summary: 'Перерыв 13:00, разминка глаз 16:00, фокус-таймер 25 мин',
+    items: [
+      { type: 'reminder', title: 'Перерыв на обед', targetTime: '13:00' },
+      { type: 'reminder', title: 'Разминка для глаз', targetTime: '16:00' },
+      { type: 'timer', title: 'Помодоро-фокус', minutes: 25 },
+    ],
+  },
+  {
+    id: 'evening',
+    label: 'Вечер отдыха',
+    summary: 'Чай 15 мин, подготовка ко сну 22:30, выключить ТВ 23:00',
+    items: [
+      { type: 'timer', title: 'Заварить чай', minutes: 15 },
+      { type: 'reminder', title: 'Готовиться ко сну', targetTime: '22:30' },
+      { type: 'reminder', title: 'Выключить ТВ на ночь', targetTime: '23:00' },
+    ],
+  },
+  {
+    id: 'morning',
+    label: 'Утренний режим',
+    summary: 'Будильник 07:30, зарядка 10 мин, стакан воды 08:15',
+    items: [
+      { type: 'alarm', title: 'Утренний подъём', targetTime: '07:30', repeatDaily: true },
+      { type: 'timer', title: 'Утренняя зарядка', minutes: 10 },
+      { type: 'reminder', title: 'Выпить стакан воды', targetTime: '08:15' },
+    ],
+  },
+];
+
+export function applyAlertPreset(
+  existingAlerts: AlertItem[],
+  presetId: AlertPresetId
+): { nextAlerts: AlertItem[]; addedCount: number } {
+  const preset = ALERT_PRESETS.find((p) => p.id === presetId);
+  if (!preset) {
+    return { nextAlerts: existingAlerts, addedCount: 0 };
+  }
+
+  const additions: AlertItem[] = [];
+  for (const tpl of preset.items) {
+    const duplicate = existingAlerts.some(
+      (a) => a.type === tpl.type && a.title === tpl.title
+    );
+    if (duplicate) continue;
+
+    if (tpl.type === 'timer') {
+      additions.push(createTimerAlert(tpl.title, tpl.minutes ?? 5, 0));
+    } else if (tpl.type === 'alarm') {
+      additions.push(
+        createAlarmAlert(tpl.title, tpl.targetTime ?? '08:00', Boolean(tpl.repeatDaily))
+      );
+    } else {
+      additions.push(createReminderAlert(tpl.title, tpl.targetTime ?? '21:00'));
+    }
+  }
+
+  return {
+    nextAlerts: [...additions, ...existingAlerts],
+    addedCount: additions.length,
+  };
+}
+
+export interface RunningTimerProgress {
+  id: string;
+  title: string;
+  remainingSec: number;
+  durationSec: number;
+  remainingRatio: number;
+  elapsedRatio: number;
+}
+
+export function getNearestRunningTimer(
+  alerts: AlertItem[]
+): RunningTimerProgress | null {
+  const activeTimers = alerts.filter(
+    (a) =>
+      a.type === 'timer' &&
+      a.enabled &&
+      !a.triggered &&
+      (a.durationSec ?? 0) > 0 &&
+      (a.remainingSec ?? 0) > 0
+  );
+
+  if (activeTimers.length === 0) {
+    return null;
+  }
+
+  const nearest = activeTimers.reduce((best, curr) => {
+    const bestRem = best.remainingSec ?? Number.MAX_SAFE_INTEGER;
+    const currRem = curr.remainingSec ?? Number.MAX_SAFE_INTEGER;
+    return currRem < bestRem ? curr : best;
+  });
+
+  const durationSec = Math.max(1, nearest.durationSec ?? 1);
+  const remainingSec = Math.max(0, nearest.remainingSec ?? 0);
+  const remainingRatio = Math.min(1, Math.max(0, remainingSec / durationSec));
+
+  return {
+    id: nearest.id,
+    title: nearest.title,
+    remainingSec,
+    durationSec,
+    remainingRatio,
+    elapsedRatio: 1 - remainingRatio,
+  };
+}
+

@@ -3,11 +3,13 @@ import JSZip from 'jszip';
 import { Download } from 'lucide-react';
 import {
   AlertItem,
+  AlertPresetId,
   ClockSettings,
   DEFAULT_SETTINGS,
   INITIAL_ALERTS,
   REMOTE_DISMISS_KEYS,
   SimulatedTvApp,
+  applyAlertPreset,
   createAlarmAlert,
   createReminderAlert,
   createTimerAlert,
@@ -31,7 +33,24 @@ function loadSavedSettings(): ClockSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), soundEnabled: false };
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      clockFontSizePx:
+        typeof parsed.clockFontSizePx === 'number'
+          ? parsed.clockFontSizePx
+          : DEFAULT_SETTINGS.clockFontSizePx,
+      donutIconSizePx:
+        typeof parsed.donutIconSizePx === 'number'
+          ? parsed.donutIconSizePx
+          : DEFAULT_SETTINGS.donutIconSizePx,
+      cornerRadiusPx:
+        typeof parsed.cornerRadiusPx === 'number'
+          ? parsed.cornerRadiusPx
+          : DEFAULT_SETTINGS.cornerRadiusPx,
+      soundEnabled: false,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -151,6 +170,13 @@ export default function App() {
 
   const handleDeleteAlert = useCallback((id: string) => {
     setAlerts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleApplyPreset = useCallback((presetId: AlertPresetId): number => {
+    const result = applyAlertPreset(alertsRef.current, presetId);
+    alertsRef.current = result.nextAlerts;
+    setAlerts(result.nextAlerts);
+    return result.addedCount;
   }, []);
 
   const handleTriggerTestAlert = useCallback(() => {
@@ -356,7 +382,7 @@ export default function App() {
                   : 'border-transparent text-slate-400 hover:text-slate-100'
               }`}
             >
-              Установка на ТВ
+              Сборка APK на GitHub
             </button>
           </nav>
 
@@ -410,7 +436,7 @@ export default function App() {
                 : 'text-slate-400'
             }`}
           >
-            Установка
+            Сборка APK
           </button>
         </div>
         {activeTab === 'simulator' && (
@@ -484,6 +510,7 @@ export default function App() {
                 onAddReminder={handleAddReminder}
                 onToggleAlert={handleToggleAlert}
                 onDeleteAlert={handleDeleteAlert}
+                onApplyPreset={handleApplyPreset}
                 onTriggerTestAlert={handleTriggerTestAlert}
               />
             </aside>
@@ -500,6 +527,7 @@ export default function App() {
 
         {activeTab === 'install' && (
           <InstallGuideView
+            settings={settings}
             onDownloadZip={handleDownloadZip}
             isDownloading={isDownloading}
           />

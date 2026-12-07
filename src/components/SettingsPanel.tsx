@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { BellOff, Plus, Trash2, Zap } from 'lucide-react';
 import {
+  ALERT_PRESETS,
   AlertItem,
+  AlertPresetId,
   AlertType,
   ClockSettings,
-  FontScale,
   REMOTE_DISMISS_KEYS,
   RemoteDismissKey,
   formatCountdown,
@@ -19,6 +20,7 @@ interface SettingsPanelProps {
   onAddReminder: (title: string, targetTime: string) => void;
   onToggleAlert: (id: string) => void;
   onDeleteAlert: (id: string) => void;
+  onApplyPreset: (presetId: AlertPresetId) => number;
   onTriggerTestAlert: () => void;
 }
 
@@ -31,6 +33,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onAddReminder,
   onToggleAlert,
   onDeleteAlert,
+  onApplyPreset,
   onTriggerTestAlert,
 }) => {
   const [newType, setNewType] = useState<AlertType>('timer');
@@ -40,6 +43,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [targetTime, setTargetTime] = useState('21:00');
   const [repeatDaily, setRepeatDaily] = useState(true);
   const [formError, setFormError] = useState('');
+  const [presetNotice, setPresetNotice] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +96,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <Zap className="w-3.5 h-3.5" />
             Тест иконки
           </button>
+        </div>
+
+        {/* Quick Presets */}
+        <div className="flex flex-col gap-2 pt-1 border-t border-slate-800/70">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-300">
+              Быстрые пресеты
+            </span>
+            {presetNotice && (
+              <span className="text-[11px] text-amber-300">
+                {presetNotice}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ALERT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.summary}
+                onClick={() => {
+                  const added = onApplyPreset(preset.id);
+                  setPresetNotice(
+                    added > 0
+                      ? `Добавлено: ${added}`
+                      : `Пресет «${preset.label}» уже добавлен`
+                  );
+                }}
+                className="px-2 py-2 rounded-lg bg-[#0B0E14] hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-medium text-slate-200 transition-colors truncate cursor-pointer"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Add Form */}
@@ -368,31 +406,76 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </label>
         </div>
 
-        {/* Font Scale */}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <span className="text-xs text-slate-400">Размер часов</span>
-          <div className="inline-flex p-0.5 bg-[#0B0E14] border border-slate-800 rounded-lg">
-            {(
-              [
-                { id: 'sm', label: 'Мелкий' },
-                { id: 'md', label: 'Средний' },
-                { id: 'lg', label: 'Крупный' },
-              ] as { id: FontScale; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onUpdateSettings({ fontScale: opt.id })}
-                className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
-                  settings.fontScale === opt.id
-                    ? 'bg-slate-800 text-amber-300 font-medium'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+        {/* Clock Digits Size Slider */}
+        <div className="flex flex-col gap-1 pt-1">
+          <div className="flex items-center justify-between text-xs">
+            <label htmlFor="clock-size-range" className="text-slate-400">
+              Размер цифр часов
+            </label>
+            <span className="font-mono tabular-nums text-slate-200">
+              {settings.clockFontSizePx} px
+            </span>
           </div>
+          <input
+            id="clock-size-range"
+            type="range"
+            min={18}
+            max={48}
+            step={2}
+            value={settings.clockFontSizePx}
+            onChange={(e) =>
+              onUpdateSettings({ clockFontSizePx: Number(e.target.value) })
+            }
+            className="w-full accent-amber-500"
+          />
+        </div>
+
+        {/* Donut Alert Icon Size Slider */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-xs">
+            <label htmlFor="donut-size-range" className="text-slate-400">
+              Размер иконки Гомера с пончиком
+            </label>
+            <span className="font-mono tabular-nums text-slate-200">
+              {settings.donutIconSizePx} px
+            </span>
+          </div>
+          <input
+            id="donut-size-range"
+            type="range"
+            min={24}
+            max={72}
+            step={2}
+            value={settings.donutIconSizePx}
+            onChange={(e) =>
+              onUpdateSettings({ donutIconSizePx: Number(e.target.value) })
+            }
+            className="w-full accent-amber-500"
+          />
+        </div>
+
+        {/* Corner Radius Slider */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-xs">
+            <label htmlFor="corner-radius-range" className="text-slate-400">
+              Скругление углов контейнера
+            </label>
+            <span className="font-mono tabular-nums text-slate-200">
+              {settings.cornerRadiusPx} px
+            </span>
+          </div>
+          <input
+            id="corner-radius-range"
+            type="range"
+            min={0}
+            max={28}
+            step={2}
+            value={settings.cornerRadiusPx}
+            onChange={(e) =>
+              onUpdateSettings({ cornerRadiusPx: Number(e.target.value) })
+            }
+            className="w-full accent-amber-500"
+          />
         </div>
 
         {/* Opacity Slider */}

@@ -2,7 +2,7 @@ import { ClockSettings, RemoteDismissKey } from './clockLogic';
 
 export interface GeneratedAndroidFile {
   path: string;
-  language: 'kotlin' | 'xml' | 'gradle' | 'markdown' | 'properties';
+  language: 'kotlin' | 'xml' | 'gradle' | 'markdown' | 'properties' | 'yaml';
   description: string;
   content: string;
 }
@@ -23,32 +23,108 @@ function getKeycodeCheckKotlin(dismissKey: RemoteDismissKey): string {
 export function generateAndroidTvProjectFiles(
   settings: ClockSettings
 ): GeneratedAndroidFile[] {
-  const alphaFloat = (settings.opacityPercent / 100).toFixed(2);
-  const textSizeSp =
-    settings.fontScale === 'sm' ? 24 : settings.fontScale === 'lg' ? 38 : 30;
+  const textSizeSp = Math.round(settings.clockFontSizePx);
+  const donutSizeDp = Math.round(settings.donutIconSizePx);
+  const cornerRadiusDp = Math.round(settings.cornerRadiusPx);
   const keycodeExpr = getKeycodeCheckKotlin(settings.dismissKey);
 
   return [
     {
+      path: '.github/workflows/build-release.yml',
+      language: 'yaml',
+      description: 'GitHub Actions: автоматическая сборка APK и публикация в GitHub Releases',
+      content: `name: Build and Release Android TV APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+
+      - name: Build Android TV APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Prepare release APK file
+        run: |
+          mkdir -p dist-apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist-apk/TvClockOverlay-AndroidTV.apk
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TvClockOverlay-AndroidTV-APK
+          path: dist-apk/TvClockOverlay-AndroidTV.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: "TV Clock Overlay \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}"
+          generate_release_notes: true
+          files: dist-apk/TvClockOverlay-AndroidTV.apk
+`,
+    },
+    {
+      path: 'gradle/wrapper/gradle-wrapper.properties',
+      language: 'properties',
+      description: 'Версия Gradle для Android Studio и локальной сборки',
+      content: `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.6-bin.zip
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`,
+    },
+    {
       path: 'README_SETUP.md',
       language: 'markdown',
-      description: 'Инструкция по сборке APK и установке на Android TV через ADB',
+      description: 'Инструкция по сборке APK через GitHub Releases и установке на Android TV',
       content: `# TV Clock Overlay для Android TV
 
 Приложение выводит постоянные часы поверх всех приложений в правом верхнем углу экрана (\`SYSTEM_ALERT_WINDOW\`), запускается автоматически при включении телевизора (\`BOOT_COMPLETED\`), не перехватывает фокус и навигацию пульта в других приложениях, а при срабатывании таймера, будильника или напоминания бесшумно зажигает иконку Гомера с пончиком рядом с часами.
 
-## Сборка APK
-1. Распакуйте архив и откройте папку проекта в **Android Studio** (Hedgehog / Jellyfish или новее) либо соберите из терминала:
+## Сборка и релиз через GitHub (без установки Android Studio)
+В проекте уже настроен workflow \`.github/workflows/build-release.yml\`:
+1. Создайте новый репозиторий на GitHub и загрузите туда содержимое распакованного архива:
    \`\`\`bash
-   ./gradlew assembleDebug
+   git init -b main
+   git add .
+   git commit -m "Initial Android TV Clock Overlay"
+   git remote add origin https://github.com/<ВАШ_ЛОГИН>/<РЕПОЗИТОРИЙ>.git
+   git push -u origin main
    \`\`\`
-2. Готовый APK будет находиться по пути:
-   \`app/build/outputs/apk/debug/app-debug.apk\`
+2. Перейдите во вкладку **Actions** в репозитории GitHub — сборка \`Build and Release Android TV APK\` запустится автоматически (занимает ~2 минуты).
+3. После завершения откройте раздел **Releases** справа на главной странице репозитория и скачайте готовый файл \`TvClockOverlay-AndroidTV.apk\`.
 
 ## Установка на Android TV (через ADB)
 \`\`\`bash
 adb connect <IP_ВАШЕГО_ТВ>:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r TvClockOverlay-AndroidTV.apk
 
 # Разрешение отображения поверх всех окон (для некоторых прошивок Android TV скрыто в UI):
 adb shell appops set com.tvclock.overlay SYSTEM_ALERT_WINDOW allow
@@ -153,6 +229,14 @@ dependencies {
 `,
     },
     {
+      path: 'app/proguard-rules.pro',
+      language: 'properties',
+      description: 'Правила ProGuard/R8 для сохранения классов сервиса и Gson-моделей',
+      content: `-keep class com.tvclock.overlay.TvAlert { *; }
+-keepclassmembers class com.tvclock.overlay.TvAlert { *; }
+`,
+    },
+    {
       path: 'app/src/main/AndroidManifest.xml',
       language: 'xml',
       description: 'Манифест Android TV: Leanback, оверлей, автозапуск и служба сброса с пульта',
@@ -174,8 +258,8 @@ dependencies {
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_homer_donut"
-        android:banner="@drawable/ic_homer_donut"
+        android:icon="@drawable/ic_app_launcher"
+        android:banner="@drawable/tv_banner"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.NoActionBar">
@@ -246,7 +330,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -258,6 +344,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
@@ -290,6 +377,9 @@ class OverlayClockService : Service() {
     private var donutBadge: LinearLayout? = null
     private var donutImage: ImageView? = null
     private var alertLabel: TextView? = null
+    private var timerContainer: LinearLayout? = null
+    private var timerRemainingText: TextView? = null
+    private var timerProgressBar: ProgressBar? = null
     private var pulseAnimator: ObjectAnimator? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -331,6 +421,9 @@ class OverlayClockService : Service() {
         donutBadge = view.findViewById(R.id.donut_alert_container)
         donutImage = view.findViewById(R.id.iv_homer_donut)
         alertLabel = view.findViewById(R.id.tv_alert_label)
+        timerContainer = view.findViewById(R.id.timer_progress_container)
+        timerRemainingText = view.findViewById(R.id.tv_timer_remaining)
+        timerProgressBar = view.findViewById(R.id.pb_timer_progress)
 
         // КЛЮЧЕВЫЕ ФЛАГИ: оверлей никогда не получает фокус пульта и не блокирует касания/клики
         val params = WindowManager.LayoutParams(
@@ -360,6 +453,21 @@ class OverlayClockService : Service() {
         clockText?.textSize = prefs.fontSizeSp.toFloat()
         dateText?.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
 
+        val density = resources.displayMetrics.density
+        val donutPx = (prefs.donutSizeDp * density).toInt()
+        donutImage?.layoutParams = donutImage?.layoutParams?.apply {
+            width = donutPx
+            height = donutPx
+        }
+
+        val bgDrawable = (view.background?.mutate() as? GradientDrawable) ?: GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(Color.parseColor("#CC0B0E14"))
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+        }
+        bgDrawable.cornerRadius = prefs.cornerRadiusDp * density
+        view.background = bgDrawable
+
         val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
         lp.x = prefs.edgePaddingPx
         lp.y = prefs.edgePaddingPx
@@ -383,6 +491,19 @@ class OverlayClockService : Service() {
             showVisualAlert(newlyFiredTitle)
         } else if (!prefs.hasAnyTriggeredAlert() && isAlertActive) {
             hideVisualAlert()
+        }
+
+        // Обновление визуального прогресс-бара ближайшего активного таймера
+        val activeTimer = prefs.getNearestRunningTimer()
+        if (activeTimer != null) {
+            timerContainer?.visibility = View.VISIBLE
+            val mins = activeTimer.remainingSec / 60
+            val secs = activeTimer.remainingSec % 60
+            timerRemainingText?.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            val pct = ((activeTimer.remainingSec * 100f) / activeTimer.durationSec.coerceAtLeast(1)).toInt()
+            timerProgressBar?.progress = pct.coerceIn(0, 100)
+        } else {
+            timerContainer?.visibility = View.GONE
         }
     }
 
@@ -576,7 +697,15 @@ class PrefsManager(context: Context) {
 
     var fontSizeSp: Int
         get() = prefs.getInt("font_size_sp", ${textSizeSp})
-        set(value) = prefs.edit().putInt("font_size_sp", value).apply()
+        set(value) = prefs.edit().putInt("font_size_sp", value.coerceIn(18, 48)).apply()
+
+    var donutSizeDp: Int
+        get() = prefs.getInt("donut_size_dp", ${donutSizeDp})
+        set(value) = prefs.edit().putInt("donut_size_dp", value.coerceIn(24, 72)).apply()
+
+    var cornerRadiusDp: Int
+        get() = prefs.getInt("corner_radius_dp", ${cornerRadiusDp})
+        set(value) = prefs.edit().putInt("corner_radius_dp", value.coerceIn(0, 28)).apply()
 
     var edgePaddingPx: Int
         get() = prefs.getInt("edge_padding_px", ${settings.edgePaddingPx})
@@ -626,6 +755,10 @@ class PrefsManager(context: Context) {
 
     fun hasAnyTriggeredAlert(): Boolean = getAlerts().any { it.triggered }
 
+    fun getNearestRunningTimer(): TvAlert? = getAlerts()
+        .filter { it.type == "timer" && it.enabled && !it.triggered && it.durationSec > 0 && it.remainingSec > 0 }
+        .minByOrNull { it.remainingSec }
+
     fun dismissTriggeredAlerts() {
         val list = getAlerts()
         for (item in list) {
@@ -657,7 +790,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.Switch
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.util.UUID
@@ -674,12 +809,57 @@ class MainActivity : AppCompatActivity() {
         val switchOverlay = findViewById<Switch>(R.id.switch_overlay)
         val switchAutostart = findViewById<Switch>(R.id.switch_autostart)
         val switch24h = findViewById<Switch>(R.id.switch_24h)
+        val seekClockSize = findViewById<SeekBar>(R.id.seek_clock_size)
+        val labelClockSize = findViewById<TextView>(R.id.tv_clock_size_value)
+        val seekDonutSize = findViewById<SeekBar>(R.id.seek_donut_size)
+        val labelDonutSize = findViewById<TextView>(R.id.tv_donut_size_value)
+        val seekCornerRadius = findViewById<SeekBar>(R.id.seek_corner_radius)
+        val labelCornerRadius = findViewById<TextView>(R.id.tv_corner_radius_value)
         val editTimerMinutes = findViewById<EditText>(R.id.et_timer_minutes)
         val editTitle = findViewById<EditText>(R.id.et_alert_title)
 
         switchOverlay.isChecked = prefs.overlayEnabled
         switchAutostart.isChecked = prefs.autostartOnBoot
         switch24h.isChecked = prefs.use24Hour
+
+        seekClockSize.progress = (prefs.fontSizeSp - 18).coerceIn(0, 30)
+        labelClockSize.text = "\${prefs.fontSizeSp} sp"
+        seekClockSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val sp = 18 + progress
+                prefs.fontSizeSp = sp
+                labelClockSize.text = "\$sp sp"
+                if (fromUser) refreshOverlayService()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        seekDonutSize.progress = (prefs.donutSizeDp - 24).coerceIn(0, 48)
+        labelDonutSize.text = "\${prefs.donutSizeDp} dp"
+        seekDonutSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val dp = 24 + progress
+                prefs.donutSizeDp = dp
+                labelDonutSize.text = "\$dp dp"
+                if (fromUser) refreshOverlayService()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        seekCornerRadius.progress = prefs.cornerRadiusDp.coerceIn(0, 28)
+        labelCornerRadius.text = "Скругление углов: \${prefs.cornerRadiusDp} dp"
+        seekCornerRadius.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val dp = progress.coerceIn(0, 28)
+                prefs.cornerRadiusDp = dp
+                labelCornerRadius.text = "Скругление углов: \$dp dp"
+                if (fromUser) refreshOverlayService()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
 
         switchOverlay.setOnCheckedChangeListener { _, checked ->
             prefs.overlayEnabled = checked
@@ -781,8 +961,8 @@ class MainActivity : AppCompatActivity() {
 
         <ImageView
             android:id="@+id/iv_homer_donut"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="${donutSizeDp}dp"
+            android:layout_height="${donutSizeDp}dp"
             android:contentDescription="@string/donut_alert_desc"
             android:src="@drawable/ic_homer_donut" />
 
@@ -822,6 +1002,35 @@ class MainActivity : AppCompatActivity() {
             android:text="Пт, 4 дек"
             android:textColor="#CBD5E1"
             android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/timer_progress_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_timer_remaining"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="04:55"
+                android:textColor="#FBBF24"
+                android:textSize="11sp" />
+
+            <ProgressBar
+                android:id="@+id/pb_timer_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="56dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="6dp"
+                android:max="100"
+                android:progress="80"
+                android:progressTint="#F59E0B" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
 `,
@@ -874,6 +1083,51 @@ class MainActivity : AppCompatActivity() {
             android:focusable="true"
             android:text="24-часовой формат времени"
             android:textColor="#E2E8F0" />
+
+        <TextView
+            android:id="@+id/tv_clock_size_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Размер цифр часов: ${textSizeSp} sp"
+            android:textColor="#E2E8F0" />
+
+        <SeekBar
+            android:id="@+id/seek_clock_size"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:focusable="true"
+            android:max="30" />
+
+        <TextView
+            android:id="@+id/tv_donut_size_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Размер иконки Гомера: ${donutSizeDp} dp"
+            android:textColor="#E2E8F0" />
+
+        <SeekBar
+            android:id="@+id/seek_donut_size"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:focusable="true"
+            android:max="48" />
+
+        <TextView
+            android:id="@+id/tv_corner_radius_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Скругление углов: ${cornerRadiusDp} dp"
+            android:textColor="#E2E8F0" />
+
+        <SeekBar
+            android:id="@+id/seek_corner_radius"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:focusable="true"
+            android:max="28" />
 
         <EditText
             android:id="@+id/et_alert_title"
@@ -948,7 +1202,7 @@ class MainActivity : AppCompatActivity() {
       content: `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="#CC0B0E14" />
-    <corners android:radius="12dp" />
+    <corners android:radius="${cornerRadiusDp}dp" />
     <stroke android:width="1dp" android:color="#33FFFFFF" />
 </shape>
 `,
@@ -1017,6 +1271,111 @@ class MainActivity : AppCompatActivity() {
     <path android:strokeColor="#FDE047" android:strokeWidth="1.6" android:pathData="M43,36 L45,38" />
     <path android:strokeColor="#38BDF8" android:strokeWidth="1.6" android:pathData="M51,37 L53,35" />
     <path android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M52,47 L54,45" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_app_launcher.xml',
+      language: 'xml',
+      description: 'Оригинальная векторная иконка приложения TV Часы для лаунчера Android TV',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Фон-сквиркл -->
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M14,2 L50,2 C56.6,2 62,7.4 62,14 L62,50 C62,56.6 56.6,62 50,62 L14,62 C7.4,62 2,56.6 2,50 L2,14 C2,7.4 7.4,2 14,2 Z" />
+    <!-- Корпус телевизора -->
+    <path
+        android:fillColor="#141B27"
+        android:strokeColor="#475569"
+        android:strokeWidth="2.2"
+        android:pathData="M11,17 L53,17 C54.7,17 56,18.3 56,20 L56,43 C56,44.7 54.7,46 53,46 L11,46 C9.3,46 8,44.7 8,43 L8,20 C8,18.3 9.3,17 11,17 Z" />
+    <!-- Подставка ТВ -->
+    <path
+        android:strokeColor="#475569"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M23,50 L41,50" />
+    <!-- Дуга таймера и часов в правом верхнем углу -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#334155"
+        android:strokeWidth="2"
+        android:pathData="M45,21 a6.5,6.5 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M45,21 A6.5,6.5 0 1,1 39.2,30.5" />
+    <path
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M45,24.5 L45,27.5 L47.5,29" />
+    <!-- Розовое кольцо-пончик рядом с часами -->
+    <path
+        android:fillColor="#F472B6"
+        android:pathData="M31,27.5 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path
+        android:fillColor="#141B27"
+        android:pathData="M31,27.5 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/tv_banner.xml',
+      language: 'xml',
+      description: 'Фирменный 16:9 баннер для главного экрана Android TV Leanback Launcher',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Тёмный фон баннера -->
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <!-- Силуэт экрана ТВ по центру -->
+    <path
+        android:fillColor="#121722"
+        android:strokeColor="#334155"
+        android:strokeWidth="3"
+        android:pathData="M48,32 L272,32 C278.6,32 284,37.4 284,44 L284,136 C284,142.6 278.6,148 272,148 L48,148 C41.4,148 36,142.6 36,136 L36,44 C36,37.4 41.4,32 48,32 Z" />
+    <path
+        android:strokeColor="#475569"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M116,158 L204,158" />
+    <!-- Оверлей в правом верхнем углу экрана ТВ -->
+    <path
+        android:fillColor="#1A2232"
+        android:strokeColor="#475569"
+        android:strokeWidth="1.5"
+        android:pathData="M170,46 L266,46 C270.4,46 274,49.6 274,54 L274,78 C274,82.4 270.4,86 266,86 L170,86 C165.6,86 162,82.4 162,78 L162,54 C162,49.6 165.6,46 170,46 Z" />
+    <!-- Розовый пончик -->
+    <path
+        android:fillColor="#F472B6"
+        android:pathData="M184,66 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path
+        android:fillColor="#1A2232"
+        android:pathData="M184,66 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <!-- Янтарное кольцо таймера -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M214,55 A11,11 0 1,1 205,73" />
+    <!-- Стилизованные штрихи цифр часов -->
+    <path
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M236,61 L252,61 M236,71 L258,71" />
 </vector>
 `,
     },

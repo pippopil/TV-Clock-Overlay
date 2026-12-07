@@ -8,8 +8,10 @@ import {
   formatClockTime,
   formatCountdown,
   formatRussianDate,
+  getNearestRunningTimer,
 } from '../utils/clockLogic';
 import { HomerDonutIcon } from './HomerDonutIcon';
+import { AppBrandIcon } from './AppBrandIcon';
 
 interface TvScreenSimulatorProps {
   now: Date;
@@ -62,16 +64,14 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
   const dismissKeyMeta = REMOTE_DISMISS_KEYS.find(
     (k) => k.id === settings.dismissKey
   );
+  const runningTimer = getNearestRunningTimer(alerts);
+  const ringRadius = 9;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = runningTimer
+    ? ringCircumference * (1 - runningTimer.remainingRatio)
+    : 0;
 
-  const fontSizeClass =
-    settings.fontScale === 'sm'
-      ? 'text-base sm:text-2xl'
-      : settings.fontScale === 'lg'
-        ? 'text-xl sm:text-4xl'
-        : 'text-lg sm:text-3xl';
-
-  const donutSize =
-    settings.fontScale === 'sm' ? 34 : settings.fontScale === 'lg' ? 48 : 40;
+  const clockFontClamp = `clamp(16px, 5vw, ${settings.clockFontSizePx}px)`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -276,16 +276,19 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
 
         {activeApp === 'clock_menu' && (
           <div className="relative w-full h-full bg-[#0E131D] p-6 sm:p-8 flex flex-col justify-between">
-            <div className="max-w-md">
-              <p className="text-xs text-amber-400 font-medium">
-                MainActivity · Единственное место настроек
-              </p>
-              <h2 className="text-xl sm:text-2xl font-display font-bold text-white mt-1">
-                Настройки приложения «TV Часы»
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1.5">
-                В других приложениях пульт не вызывает это меню. Изменяйте параметры справа в панели конфигурации.
-              </p>
+            <div className="flex items-start gap-4 max-w-xl">
+              <AppBrandIcon size={56} className="hidden sm:block mt-0.5" />
+              <div>
+                <p className="text-xs text-amber-400 font-medium">
+                  MainActivity · Единственное место настроек
+                </p>
+                <h2 className="text-xl sm:text-2xl font-display font-bold text-white mt-1">
+                  Настройки приложения «TV Часы»
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 mt-1.5">
+                  В других приложениях пульт не вызывает это меню. Изменяйте параметры справа в панели конфигурации.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-w-2xl">
@@ -343,8 +346,9 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
               top: `${settings.edgePaddingPx}px`,
               right: `${settings.edgePaddingPx}px`,
               opacity: settings.opacityPercent / 100,
+              borderRadius: `${settings.cornerRadiusPx}px`,
             }}
-            className="pointer-events-none select-none absolute z-30 flex items-center gap-3 rounded-xl bg-[#0B0E14]/90 border border-white/15 px-3.5 py-2 shadow-xl backdrop-blur-sm transition-opacity duration-200"
+            className="pointer-events-none select-none absolute z-30 flex items-center gap-3 bg-[#0B0E14]/90 border border-white/15 px-3.5 py-2 shadow-xl backdrop-blur-sm transition-all duration-200 overflow-hidden"
           >
             {/* Homer with pink donut visual-only alert indicator */}
             {hasActiveAlert && activeAlert && (
@@ -352,7 +356,11 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
                 data-testid="homer-donut-alert"
                 className="flex items-center gap-2 pr-2.5 border-r border-white/15"
               >
-                <HomerDonutIcon size={donutSize} animated />
+                <HomerDonutIcon
+                  size={settings.donutIconSizePx}
+                  animated
+                  className="max-w-[11vw] max-h-[11vw] sm:max-w-none sm:max-h-none shrink-0"
+                />
                 <div className="flex flex-col max-w-[140px]">
                   <span className="text-xs font-semibold text-amber-300 truncate">
                     {activeAlert.title}
@@ -365,12 +373,57 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
               </div>
             )}
 
+            {/* Running Timer Circular Progress Ring (when no alert is stealing attention or alongside clock) */}
+            {runningTimer && (
+              <div
+                data-testid="overlay-timer-ring"
+                className="hidden sm:flex items-center gap-2 pr-2.5 border-r border-white/15"
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  className="-rotate-90 shrink-0"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="rgba(148, 163, 184, 0.28)"
+                    strokeWidth="2.5"
+                  />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="#F59E0B"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringDashOffset}
+                  />
+                </svg>
+                <div className="flex flex-col max-w-[100px]">
+                  <span className="text-[11px] font-mono font-semibold text-amber-300 tabular-nums leading-tight">
+                    {formatCountdown(runningTimer.remainingSec)}
+                  </span>
+                  <span className="text-[10px] text-slate-400 truncate leading-tight">
+                    {runningTimer.title}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Always-on Clock */}
             <div className="flex flex-col items-end">
               <div className="flex items-baseline gap-1.5">
                 <span
                   data-testid="overlay-clock-time"
-                  className={`font-mono font-bold tracking-tight text-slate-50 tabular-nums leading-none ${fontSizeClass}`}
+                  style={{ fontSize: clockFontClamp }}
+                  className="font-mono font-bold tracking-tight text-slate-50 tabular-nums leading-none"
                 >
                   {time}
                 </span>
@@ -386,6 +439,17 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
                 </span>
               )}
             </div>
+
+            {/* Subtle Bottom Timer Progress Bar */}
+            {runningTimer && (
+              <div className="absolute left-0 right-0 bottom-0 h-[2px] bg-white/10">
+                <div
+                  data-testid="overlay-timer-bar"
+                  style={{ width: `${Math.round(runningTimer.remainingRatio * 100)}%` }}
+                  className="h-full bg-amber-400 transition-all duration-500"
+                />
+              </div>
+            )}
           </div>
         )}
       </div>

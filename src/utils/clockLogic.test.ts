@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyAlertPreset,
   createAlarmAlert,
   createReminderAlert,
   createTimerAlert,
   dismissAllTriggeredAlerts,
   formatClockTime,
   formatCountdown,
+  getNearestRunningTimer,
   shouldDismissAlertOnRemoteKey,
   tickAlerts,
 } from './clockLogic';
@@ -89,4 +91,33 @@ test('remote dismiss never intercepts normal D-pad navigation or inactive alerts
     shouldDismissAlertOnRemoteKey('KEYCODE_PROG_RED', false, 'KEYCODE_PROG_RED', true),
     { shouldDismiss: true, consumed: true }
   );
+});
+
+test('applyAlertPreset adds curated alerts and skips duplicates on repeat', () => {
+  const first = applyAlertPreset([], 'workday');
+  assert.equal(first.addedCount, 3);
+  assert.equal(first.nextAlerts.length, 3);
+
+  const second = applyAlertPreset(first.nextAlerts, 'workday');
+  assert.equal(second.addedCount, 0);
+  assert.equal(second.nextAlerts.length, 3);
+
+  const evening = applyAlertPreset(second.nextAlerts, 'evening');
+  assert.equal(evening.addedCount, 3);
+  assert.equal(evening.nextAlerts.length, 6);
+});
+
+test('getNearestRunningTimer picks timer closest to completion and calculates ratios', () => {
+  const tLong = createTimerAlert('Долгий', 10, 0);
+  const tShort = { ...createTimerAlert('Короткий', 2, 0), remainingSec: 30, durationSec: 120 };
+  const tDone = { ...createTimerAlert('Готов', 1, 0), remainingSec: 0, triggered: true };
+
+  const nearest = getNearestRunningTimer([tLong, tShort, tDone]);
+  assert.ok(nearest);
+  assert.equal(nearest.title, 'Короткий');
+  assert.equal(nearest.remainingSec, 30);
+  assert.equal(nearest.remainingRatio, 0.25);
+  assert.equal(nearest.elapsedRatio, 0.75);
+
+  assert.equal(getNearestRunningTimer([tDone]), null);
 });
