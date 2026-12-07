@@ -14,6 +14,7 @@ export interface GitHubReleaseResult {
 
 const GITHUB_API_BASE = 'https://api.github.com';
 const REPO_NAME_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
+const RELEASE_TAG_REGEX = /^[a-zA-Z0-9._-]{1,50}$/;
 
 export function validateRepoName(name: string): string | null {
   const trimmed = name.trim();
@@ -22,6 +23,15 @@ export function validateRepoName(name: string): string | null {
   }
   if (!REPO_NAME_REGEX.test(trimmed)) {
     return 'Допустимы только латинские буквы, цифры, точка, дефис и подчёркивание.';
+  }
+  return null;
+}
+
+export function validateReleaseTag(tag: string): string | null {
+  const trimmed = tag.trim();
+  if (!trimmed) return null;
+  if (!RELEASE_TAG_REGEX.test(trimmed)) {
+    return 'Тег релиза должен содержать только латинские буквы, цифры, точку, дефис или подчёркивание.';
   }
   return null;
 }
@@ -80,6 +90,10 @@ async function githubFetch<T>(
       // Ignore JSON parse errors
     }
     throw new Error(message);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
   }
 
   return (await res.json()) as T;
@@ -294,4 +308,75 @@ export async function fetchLatestBuildStatus(params: {
   }
 
   return partial;
+}
+
+export async function triggerActionsReleaseDispatch(params: {
+  token: string;
+  repoName: string;
+  releaseTag?: string;
+  releaseTitle?: string;
+  onProgress?: (statusText: string) => void;
+}): Promise<GitHubReleaseResult> {
+  const cleanToken = params.token.trim();
+  const cleanRepo = params.repoName.trim();
+  const cleanTag = (params.releaseTag ?? '').trim();
+  const cleanTitle = (params.releaseTitle ?? '').trim();
+
+  if (!cleanToken) {
+    throw new Error('Введите GitHub Personal Access Token.');
+  }
+  const repoError = validateRepoName(cleanRepo);
+  if (repoError) {
+    throw new Error(repoError);
+  }
+  const tagError = validateReleaseTag(cleanTag);
+  if (tagError) {
+    throw new Error(tagError);
+  }
+
+  params.onProgress?.('Проверка репозитория и workflow...');
+  const user = await githubFetch<{ login: string }>('/user', cleanToken);
+  const owner = user.login;
+  const repoFullName = `${owner}/${cleanRepo}`;
+
+  const repoInfo = await githubFetch<{
+    default_branch?: string;
+    html_url?: string;
+  }>(`/repos/${owner}/${cleanRepo}`, cleanToken);
+
+  const defaultBranch = repoInfo.default_branch || 'main';
+  const repoUrl = isSafeHttpsUrl(repoInfo.html_url)
+    ? repoInfo.html_url
+    : `https://github.com/${repoFullName}`;
+
+  params.onProgress?.('Запуск workflow Build and Release Android TV APK...');
+  await githubFetch<void>(
+    `/repos/${owner}/${cleanRepo}/actions/workflows/build-release.yml/dispatches`,
+    cleanToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ref: defaultBranch,
+        inputs: {
+          release_tag: cleanTag,
+          release_title: cleanTitle,
+        },
+      }),
+    }
+  );
+
+  // Brief pause so the newly dispatched run registers in GitHub Actions API
+  await sleep(1500);
+  const latest = await fetchLatestBuildStatus({
+    token: cleanToken,
+    repoFullName,
+  });
+
+  return {
+    repoFullName,
+    repoUrl,
+    commitSha: '',
+    ...latest,
+    runStatus: latest.runStatus ?? 'queued',
+  };
 }

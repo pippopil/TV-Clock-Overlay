@@ -17,6 +17,8 @@ import {
   GitHubReleaseResult,
   fetchLatestBuildStatus,
   publishAndroidProjectToGitHub,
+  triggerActionsReleaseDispatch,
+  validateReleaseTag,
   validateRepoName,
 } from '../utils/githubBuilder';
 import { HomerDonutIcon } from './HomerDonutIcon';
@@ -35,6 +37,7 @@ export const InstallGuideView: React.FC<InstallGuideViewProps> = ({
 }) => {
   const [token, setToken] = useState('');
   const [repoName, setRepoName] = useState('tv-clock-overlay-android-tv');
+  const [releaseTag, setReleaseTag] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [progressText, setProgressText] = useState('');
@@ -102,6 +105,47 @@ export const InstallGuideView: React.FC<InstallGuideViewProps> = ({
         err instanceof Error
           ? err.message
           : 'Не удалось отправить проект в GitHub.'
+      );
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleDispatchActionsRelease = async () => {
+    setErrorText('');
+    const repoValidation = validateRepoName(repoName);
+    if (repoValidation) {
+      setErrorText(repoValidation);
+      return;
+    }
+    const tagValidation = validateReleaseTag(releaseTag);
+    if (tagValidation) {
+      setErrorText(tagValidation);
+      return;
+    }
+    if (!token.trim()) {
+      setErrorText(
+        'Вставьте GitHub Token с правами repo и workflow (токен используется только в оперативной памяти браузера).'
+      );
+      return;
+    }
+
+    setIsPublishing(true);
+    setProgressText('Запуск релиза через GitHub Actions...');
+    try {
+      const result = await triggerActionsReleaseDispatch({
+        token,
+        repoName,
+        releaseTag,
+        onProgress: (msg) => setProgressText(msg),
+      });
+      setBuildResult(result);
+      setProgressText('Workflow запущен во вкладке Actions — сборка APK и релиза...');
+    } catch (err) {
+      setErrorText(
+        err instanceof Error
+          ? err.message
+          : 'Не удалось запустить workflow во вкладке Actions.'
       );
     } finally {
       setIsPublishing(false);
@@ -218,6 +262,23 @@ export const InstallGuideView: React.FC<InstallGuideViewProps> = ({
             />
           </div>
 
+          <div className="flex flex-col gap-1.5 md:col-span-2">
+            <label htmlFor="gh-release-tag" className="text-xs text-slate-300">
+              Тег релиза для запуска через вкладку Actions (необязательно, например v1.0.1)
+            </label>
+            <input
+              id="gh-release-tag"
+              type="text"
+              value={releaseTag}
+              onChange={(e) => {
+                setReleaseTag(e.target.value);
+                if (errorText) setErrorText('');
+              }}
+              placeholder="Оставьте пустым для автоматического тега v1.0.N"
+              className="px-3.5 py-2 text-sm font-mono rounded-lg bg-[#0B0E14] border border-slate-700/80 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
           <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
             <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input
@@ -229,20 +290,32 @@ export const InstallGuideView: React.FC<InstallGuideViewProps> = ({
               Сделать репозиторий приватным (для бесплатной сборки без лимитов лучше оставить публичным)
             </label>
 
-            <button
-              type="submit"
-              disabled={isPublishing}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
-            >
-              {isPublishing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <GitBranch className="w-4 h-4" />
-              )}
-              {isPublishing
-                ? 'Отправка в GitHub...'
-                : 'Создать репозиторий и собрать APK'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={isPublishing}
+                onClick={handleDispatchActionsRelease}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-slate-100 font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <Rocket className="w-4 h-4 text-amber-400" />
+                Запустить релиз через Actions
+              </button>
+
+              <button
+                type="submit"
+                disabled={isPublishing}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
+              >
+                {isPublishing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <GitBranch className="w-4 h-4" />
+                )}
+                {isPublishing
+                  ? 'Отправка в GitHub...'
+                  : 'Создать репозиторий и собрать APK'}
+              </button>
+            </div>
           </div>
         </form>
 
@@ -341,30 +414,34 @@ export const InstallGuideView: React.FC<InstallGuideViewProps> = ({
       <div className="bg-[#121722] border border-slate-800 rounded-2xl p-5 flex flex-col gap-4">
         <div className="flex items-center gap-2.5 text-amber-400 text-sm font-semibold">
           <GitBranch className="w-4 h-4 shrink-0" />
-          02. Или отправьте архив в GitHub вручную через Git
+          02. Запуск релиза вручную через вкладку Actions в GitHub
         </div>
         <p className="text-sm text-slate-300 leading-relaxed">
-          Файл{' '}
+          Workflow{' '}
           <span className="font-mono text-xs text-slate-100">
             .github/workflows/build-release.yml
           </span>{' '}
-          внутри архива автоматически поднимает JDK 17, Android SDK и Gradle 8.6 при каждом push в ветку{' '}
-          <span className="font-mono text-xs text-slate-100">main</span>, собирает{' '}
+          поддерживает ручной запуск прямо из вкладки{' '}
+          <strong className="text-slate-100">Actions</strong> на GitHub с указанием тега и названия релиза, автоматически поднимает JDK 17, Android SDK и Gradle 8.6, собирает{' '}
           <span className="font-mono text-xs text-slate-100">
             TvClockOverlay-AndroidTV.apk
           </span>{' '}
-          и публикует его в разделе <strong className="text-slate-100">Releases</strong>.
+          и публикует его в <strong className="text-slate-100">Releases</strong>.
         </p>
 
         <pre className="p-4 rounded-xl bg-[#0B0E14] border border-slate-800 text-xs font-mono text-slate-200 whitespace-pre-wrap break-all leading-relaxed">
-          <code>{`# 1. Распакуйте TvClockOverlay-AndroidTV.zip и отправьте в свой GitHub-репозиторий
+          <code>{`# Способ А: загрузка проекта в GitHub (если ещё не загружен)
 git init -b main
 git add .
 git commit -m "TV Clock Overlay Android TV"
 git remote add origin https://github.com/<ВАШ_ЛОГИН>/<РЕПОЗИТОРИЙ>.git
 git push -u origin main
 
-# 2. Через ~2 минуты откройте вкладку Releases в GitHub и скачайте TvClockOverlay-AndroidTV.apk`}</code>
+# Способ Б: выпуск нового релиза через вкладку Actions на GitHub
+# 1. Откройте репозиторий на GitHub -> вкладка Actions
+# 2. Выберите слева "Build and Release Android TV APK"
+# 3. Нажмите "Run workflow", при желании укажите тег (например v1.0.1) и подтвердите "Run workflow"
+# 4. После завершения (~2 мин) скачайте TvClockOverlay-AndroidTV.apk во вкладке Releases`}</code>
         </pre>
       </div>
 

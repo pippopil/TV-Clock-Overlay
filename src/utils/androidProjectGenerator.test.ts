@@ -26,6 +26,8 @@ test('android project generator produces complete manifest, service, boot receiv
   assert.ok(paths.includes('app/src/main/res/drawable/tv_banner.xml'));
 
   const workflow = files.find((f) => f.path === '.github/workflows/build-release.yml')!;
+  assert.match(workflow.content, /workflow_dispatch:/);
+  assert.match(workflow.content, /release_tag:/);
   assert.match(workflow.content, /android-actions\/setup-android@v3/);
   assert.match(workflow.content, /gradle\/actions\/setup-gradle@v4/);
   assert.match(workflow.content, /softprops\/action-gh-release@v2/);

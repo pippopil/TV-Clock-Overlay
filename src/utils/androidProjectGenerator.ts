@@ -40,6 +40,17 @@ on:
     branches: [ main, master ]
     tags: [ "v*" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Тег релиза (например v1.0.1; пусто — авто)"
+        required: false
+        default: ""
+        type: string
+      release_title:
+        description: "Название релиза (необязательно)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -74,6 +85,27 @@ jobs:
           mkdir -p dist-apk
           cp app/build/outputs/apk/debug/app-debug.apk dist-apk/TvClockOverlay-AndroidTV.apk
 
+      - name: Determine release tag and title
+        id: release_meta
+        env:
+          INPUT_TAG: \${{ inputs.release_tag }}
+          INPUT_TITLE: \${{ inputs.release_title }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v1.0.$GITHUB_RUN_NUMBER"
+          fi
+          if [ -n "$INPUT_TITLE" ]; then
+            TITLE="$INPUT_TITLE"
+          else
+            TITLE="TV Clock Overlay $TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -83,8 +115,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
-          name: "TV Clock Overlay \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}"
+          tag_name: \${{ steps.release_meta.outputs.tag }}
+          name: \${{ steps.release_meta.outputs.title }}
           generate_release_notes: true
           files: dist-apk/TvClockOverlay-AndroidTV.apk
 `,

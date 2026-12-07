@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSafeHttpsUrl, utf8ToBase64, validateRepoName } from './githubBuilder';
+import {
+  isSafeHttpsUrl,
+  utf8ToBase64,
+  validateReleaseTag,
+  validateRepoName,
+} from './githubBuilder';
 
 test('validateRepoName enforces valid GitHub repository names', () => {
   assert.equal(validateRepoName('tv-clock-overlay'), null);
@@ -8,6 +13,13 @@ test('validateRepoName enforces valid GitHub repository names', () => {
   assert.ok(validateRepoName(''));
   assert.ok(validateRepoName('bad repo/name'));
   assert.ok(validateRepoName('папка'));
+});
+
+test('validateReleaseTag allows empty or valid semantic tags and rejects invalid characters', () => {
+  assert.equal(validateReleaseTag(''), null);
+  assert.equal(validateReleaseTag('v1.0.1'), null);
+  assert.ok(validateReleaseTag('v1.0 beta'));
+  assert.ok(validateReleaseTag('тег'));
 });
 
 test('utf8ToBase64 encodes Cyrillic and ASCII strings without throwing', () => {
