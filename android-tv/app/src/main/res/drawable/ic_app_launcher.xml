@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Фон-сквиркл -->
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M14,2 L50,2 C56.6,2 62,7.4 62,14 L62,50 C62,56.6 56.6,62 50,62 L14,62 C7.4,62 2,56.6 2,50 L2,14 C2,7.4 7.4,2 14,2 Z" />
+    <!-- Корпус телевизора -->
+    <path
+        android:fillColor="#141B27"
+        android:strokeColor="#475569"
+        android:strokeWidth="2.2"
+        android:pathData="M11,17 L53,17 C54.7,17 56,18.3 56,20 L56,43 C56,44.7 54.7,46 53,46 L11,46 C9.3,46 8,44.7 8,43 L8,20 C8,18.3 9.3,17 11,17 Z" />
+    <!-- Подставка ТВ -->
+    <path
+        android:strokeColor="#475569"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M23,50 L41,50" />
+    <!-- Дуга таймера и часов в правом верхнем углу -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#334155"
+        android:strokeWidth="2"
+        android:pathData="M45,21 a6.5,6.5 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M45,21 A6.5,6.5 0 1,1 39.2,30.5" />
+    <path
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M45,24.5 L45,27.5 L47.5,29" />
+    <!-- Розовое кольцо-пончик рядом с часами -->
+    <path
+        android:fillColor="#F472B6"
+        android:pathData="M31,27.5 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path
+        android:fillColor="#141B27"
+        android:pathData="M31,27.5 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+</vector>

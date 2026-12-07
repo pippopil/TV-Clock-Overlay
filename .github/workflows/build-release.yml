@@ -1,0 +1,89 @@
+name: Build and Release Android TV APK
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Тег релиза (например v1.0.1; пусто — авто)"
+        required: false
+        default: ""
+        type: string
+      release_title:
+        description: "Название релиза (необязательно)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-tv-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+
+      - name: Build Android TV APK
+        run: gradle -p android-tv assembleDebug --no-daemon
+
+      - name: Prepare release APK file
+        run: |
+          mkdir -p android-tv/dist-apk
+          cp android-tv/app/build/outputs/apk/debug/app-debug.apk android-tv/dist-apk/TvClockOverlay-AndroidTV.apk
+
+      - name: Determine release tag and title
+        id: release_meta
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_TITLE: ${{ inputs.release_title }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v1.0.$GITHUB_RUN_NUMBER"
+          fi
+          if [ -n "$INPUT_TITLE" ]; then
+            TITLE="$INPUT_TITLE"
+          else
+            TITLE="TV Clock Overlay $TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TvClockOverlay-AndroidTV-APK
+          path: android-tv/dist-apk/TvClockOverlay-AndroidTV.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.release_meta.outputs.title }}
+          generate_release_notes: true
+          files: android-tv/dist-apk/TvClockOverlay-AndroidTV.apk

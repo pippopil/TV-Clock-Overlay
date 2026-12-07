@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { DEFAULT_SETTINGS } from './clockLogic';
 import { generateAndroidTvProjectFiles } from './androidProjectGenerator';
 
@@ -63,4 +65,32 @@ test('android project generator produces complete manifest, service, boot receiv
 
   const overlayBg = files.find((f) => f.path.endsWith('overlay_bg.xml'))!;
   assert.match(overlayBg.content, /24dp/);
+});
+
+test('synced workspace root contains automatic push workflow and materialized android-tv Gradle project', () => {
+  const rootDir = process.cwd();
+  const rootWorkflowPath = path.join(rootDir, '.github/workflows/build-release.yml');
+  assert.ok(fs.existsSync(rootWorkflowPath), 'root .github/workflows/build-release.yml must exist');
+
+  const rootWorkflow = fs.readFileSync(rootWorkflowPath, 'utf8');
+  assert.match(rootWorkflow, /on:\s*\n\s*push:/);
+  assert.match(rootWorkflow, /workflow_dispatch:/);
+  assert.match(rootWorkflow, /gradle -p android-tv assembleDebug --no-daemon/);
+  assert.match(rootWorkflow, /softprops\/action-gh-release@v2/);
+  assert.match(rootWorkflow, /TvClockOverlay-AndroidTV\.apk/);
+
+  const expectedAndroidFiles = [
+    'android-tv/settings.gradle.kts',
+    'android-tv/build.gradle.kts',
+    'android-tv/app/build.gradle.kts',
+    'android-tv/app/proguard-rules.pro',
+    'android-tv/app/src/main/AndroidManifest.xml',
+    'android-tv/app/src/main/java/com/tvclock/overlay/OverlayClockService.kt',
+    'android-tv/app/src/main/res/drawable/ic_app_launcher.xml',
+    'android-tv/app/src/main/res/drawable/tv_banner.xml',
+  ];
+
+  for (const rel of expectedAndroidFiles) {
+    assert.ok(fs.existsSync(path.join(rootDir, rel)), `Missing materialized file: ${rel}`);
+  }
 });
