@@ -7,6 +7,7 @@ import {
   ClockSettings,
   DEFAULT_SETTINGS,
   INITIAL_ALERTS,
+  OVERLAY_CORNERS,
   REMOTE_DISMISS_KEYS,
   SimulatedTvApp,
   applyAlertPreset,
@@ -28,15 +29,26 @@ type MainTab = 'simulator' | 'code' | 'install';
 
 const SETTINGS_STORAGE_KEY = 'tv_clock_overlay_settings_v1';
 const ALERTS_STORAGE_KEY = 'tv_clock_overlay_alerts_v1';
+const ANY_KEY_MIGRATION_FLAG = 'tv_clock_any_key_default_v1';
 
 function loadSavedSettings(): ClockSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) {
+      localStorage.setItem(ANY_KEY_MIGRATION_FLAG, '1');
+      return DEFAULT_SETTINGS;
+    }
     const parsed = JSON.parse(raw);
+    const shouldMigrateToAnyKey = !localStorage.getItem(ANY_KEY_MIGRATION_FLAG);
+    if (shouldMigrateToAnyKey) {
+      localStorage.setItem(ANY_KEY_MIGRATION_FLAG, '1');
+    }
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      dismissKey: shouldMigrateToAnyKey
+        ? 'ANY_KEY'
+        : parsed.dismissKey ?? DEFAULT_SETTINGS.dismissKey,
       clockFontSizePx:
         typeof parsed.clockFontSizePx === 'number'
           ? parsed.clockFontSizePx
@@ -49,6 +61,12 @@ function loadSavedSettings(): ClockSettings {
         typeof parsed.cornerRadiusPx === 'number'
           ? parsed.cornerRadiusPx
           : DEFAULT_SETTINGS.cornerRadiusPx,
+      overlayCorner: parsed.overlayCorner ?? DEFAULT_SETTINGS.overlayCorner,
+      oledPixelShift:
+        typeof parsed.oledPixelShift === 'boolean'
+          ? parsed.oledPixelShift
+          : DEFAULT_SETTINGS.oledPixelShift,
+      alertIconStyle: parsed.alertIconStyle ?? DEFAULT_SETTINGS.alertIconStyle,
       soundEnabled: false,
     };
   } catch {
@@ -198,7 +216,9 @@ export default function App() {
       ];
     });
     setLastRemoteFeedback(
-      'Сработало визуальное напоминание (без звука). Сбросьте выбранной кнопкой пульта.'
+      settingsRef.current.dismissKey === 'ANY_KEY'
+        ? 'Сработало визуальное напоминание (без звука). Нажмите любую кнопку пульта или клавиатуры для сброса.'
+        : 'Сработало визуальное напоминание (без звука). Сбросьте выбранной кнопкой пульта.'
     );
   }, []);
 
@@ -228,44 +248,68 @@ export default function App() {
         setAlerts((prev) =>
           dismissAllTriggeredAlerts(prev).filter((a) => a.id !== 'test-preview')
         );
-        const keyLabel =
-          REMOTE_DISMISS_KEYS.find((k) => k.id === currentSettings.dismissKey)
-            ?.shortLabel ?? currentSettings.dismissKey;
-        setLastRemoteFeedback(
-          `Сработала кнопка «${keyLabel}» → иконка Гомера с пончиком погашена.`
-        );
-        return;
+        if (dismissResult.consumed) {
+          const keyLabel =
+            REMOTE_DISMISS_KEYS.find((k) => k.id === currentSettings.dismissKey)
+              ?.shortLabel ?? currentSettings.dismissKey;
+          setLastRemoteFeedback(
+            `Сработала кнопка «${keyLabel}» → иконка Гомера с пончиком погашена.`
+          );
+          return;
+        }
       }
 
-      // 2. Otherwise, ALL keys go strictly to the foreground TV app!
-      // They NEVER open clock settings or change clock behavior.
+      // 2. Otherwise (and in ANY_KEY pass-through mode), keys go to the foreground TV app!
+      // They NEVER open clock settings or block normal TV navigation.
+      const dismissedSuffix = dismissResult.shouldDismiss
+        ? ' Иконка Гомера погашена, сигнал передан в ТВ-приложение.'
+        : '';
+
       if (key === 'ArrowRight') {
         setFocusedIndex((idx) => (idx + 1) % 4);
         setLastRemoteFeedback(
-          'Стрелка Вправо → переключена карточка в активном ТВ-приложении.'
+          dismissResult.shouldDismiss
+            ? `Нажата стрелка Вправо →${dismissedSuffix}`
+            : 'Стрелка Вправо → переключена карточка в активном ТВ-приложении.'
         );
       } else if (key === 'ArrowLeft') {
         setFocusedIndex((idx) => (idx + 3) % 4);
         setLastRemoteFeedback(
-          'Стрелка Влево → переключена карточка в активном ТВ-приложении.'
+          dismissResult.shouldDismiss
+            ? `Нажата стрелка Влево →${dismissedSuffix}`
+            : 'Стрелка Влево → переключена карточка в активном ТВ-приложении.'
         );
       } else if (key === 'ArrowUp' || key === 'ArrowDown') {
         setLastRemoteFeedback(
-          'Стрелка Вверх/Вниз → передано в ТВ-приложение (часы игнорируют).'
+          dismissResult.shouldDismiss
+            ? `Нажата стрелка навигации →${dismissedSuffix}`
+            : 'Стрелка Вверх/Вниз → передано в ТВ-приложение (часы игнорируют).'
         );
       } else if (key === 'Enter') {
         setIsPlayingMedia((p) => !p);
         setLastRemoteFeedback(
-          'Кнопка OK → пауза/воспроизведение в ТВ-приложении (часы не затронуты).'
+          dismissResult.shouldDismiss
+            ? `Нажата кнопка OK →${dismissedSuffix}`
+            : 'Кнопка OK → пауза/воспроизведение в ТВ-приложении (часы не затронуты).'
         );
       } else if (key === 'Home') {
         setActiveTvApp('cinema');
-        setLastRemoteFeedback('Кнопка Домой → возврат в Кинопоиск ТВ.');
+        setLastRemoteFeedback(
+          dismissResult.shouldDismiss
+            ? `Нажата кнопка Домой →${dismissedSuffix}`
+            : 'Кнопка Домой → возврат в Кинопоиск ТВ.'
+        );
       } else if (key === 'Escape') {
         setLastRemoteFeedback(
-          activeAlertNow
-            ? 'Короткое «Назад» ушло в ТВ-приложение. Напоминание не сброшено случайно.'
-            : 'Кнопка «Назад» → передана в ТВ-приложение.'
+          dismissResult.shouldDismiss
+            ? `Нажата кнопка «Назад» →${dismissedSuffix}`
+            : activeAlertNow
+              ? 'Короткое «Назад» ушло в ТВ-приложение. Напоминание не сброшено случайно.'
+              : 'Кнопка «Назад» → передана в ТВ-приложение.'
+        );
+      } else if (dismissResult.shouldDismiss) {
+        setLastRemoteFeedback(
+          `Нажата кнопка «${key}» →${dismissedSuffix}`
         );
       } else {
         setLastRemoteFeedback(
@@ -304,6 +348,17 @@ export default function App() {
         handleRemotePress('KEYCODE_F12', false);
       } else if (e.key === 'Escape') {
         handleRemotePress('Escape', e.shiftKey);
+      } else if (
+        settingsRef.current.dismissKey === 'ANY_KEY' &&
+        alertsRef.current.some((a) => a.triggered)
+      ) {
+        if (
+          (e.key === 'Enter' || e.key === ' ') &&
+          (tag === 'BUTTON' || tag === 'A')
+        ) {
+          return;
+        }
+        handleRemotePress(e.key, false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -448,7 +503,7 @@ export default function App() {
                   Постоянные часы поверх всех приложений Android TV
                 </h1>
                 <span className="text-xs text-slate-400">
-                  Правый верхний угол · Без звука · Автозапуск с системой
+                  {OVERLAY_CORNERS.find((c) => c.id === settings.overlayCorner)?.label ?? 'Верхний правый'} угол · Без звука · Автозапуск с системой
                 </span>
               </div>
 
@@ -489,7 +544,7 @@ export default function App() {
                       2. <strong className="text-slate-100">Бесшумный сигнал:</strong> при срабатывании таймера, будильника или напоминания рядом с часами молча загорается иконка Гомера с пончиком.
                     </p>
                     <p>
-                      3. <strong className="text-slate-100">Безопасный сброс:</strong> служба перехвата проверяет только выбранную вами кнопку сброса и только пока горит иконка. Стрелки, OK и громкость работают как обычно.
+                      3. <strong className="text-slate-100">Безопасный сброс:</strong> пока горит иконка, её можно сбросить нажатием любой кнопки пульта (или только выбранной клавишей), при этом сама кнопка сразу срабатывает в текущем приложении.
                     </p>
                     <p>
                       4. <strong className="text-slate-100">Настройка только в меню приложения:</strong> случайное нажатие на пульте в другом приложении не может открыть или изменить настройки часов.

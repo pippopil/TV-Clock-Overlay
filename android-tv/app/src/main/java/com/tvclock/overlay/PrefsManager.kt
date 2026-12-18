@@ -64,6 +64,22 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("edge_padding_px", 28)
         set(value) = prefs.edit().putInt("edge_padding_px", value).apply()
 
+    var dismissOnAnyKey: Boolean
+        get() = prefs.getBoolean("dismiss_any_key", true)
+        set(value) = prefs.edit().putBoolean("dismiss_any_key", value).apply()
+
+    var overlayCorner: String
+        get() = prefs.getString("overlay_corner", "top_right") ?: "top_right"
+        set(value) = prefs.edit().putString("overlay_corner", value).apply()
+
+    var oledPixelShift: Boolean
+        get() = prefs.getBoolean("oled_pixel_shift", true)
+        set(value) = prefs.edit().putBoolean("oled_pixel_shift", value).apply()
+
+    var alertIconStyle: String
+        get() = prefs.getString("alert_icon_style", "auto_by_type") ?: "auto_by_type"
+        set(value) = prefs.edit().putString("alert_icon_style", value).apply()
+
     fun getAlerts(): MutableList<TvAlert> {
         val raw = prefs.getString("alerts_json", null) ?: return mutableListOf()
         val type = object : TypeToken<MutableList<TvAlert>>() {}.type
@@ -74,12 +90,12 @@ class PrefsManager(context: Context) {
         prefs.edit().putString("alerts_json", gson.toJson(list)).apply()
     }
 
-    fun tickAlerts(now: Date): String? {
+    fun tickAlerts(now: Date): TvAlert? {
         val list = getAlerts()
         if (list.isEmpty()) return null
         val hhmm = SimpleDateFormat("HH:mm", Locale.US).format(now)
         val minuteKey = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now)
-        var newlyFiredTitle: String? = null
+        var newlyFiredAlert: TvAlert? = null
         var changed = false
 
         for (item in list) {
@@ -89,7 +105,7 @@ class PrefsManager(context: Context) {
                 changed = true
                 if (item.remainingSec <= 0) {
                     item.triggered = true
-                    newlyFiredTitle = item.title
+                    newlyFiredAlert = item
                 }
             } else if ((item.type == "alarm" || item.type == "reminder") &&
                 item.targetHHMM == hhmm &&
@@ -98,12 +114,12 @@ class PrefsManager(context: Context) {
             ) {
                 item.triggered = true
                 item.lastMinuteKey = minuteKey
-                newlyFiredTitle = item.title
+                newlyFiredAlert = item
                 changed = true
             }
         }
         if (changed) saveAlerts(list)
-        return newlyFiredTitle
+        return newlyFiredAlert
     }
 
     fun hasAnyTriggeredAlert(): Boolean = getAlerts().any { it.triggered }

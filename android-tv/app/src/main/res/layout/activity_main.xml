@@ -3,152 +3,519 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0E14"
-    android:padding="40dp">
+    android:padding="32dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="TV Часы — Настройка оверлея"
-            android:textColor="#F8FAFC"
-            android:textSize="28sp"
-            android:textStyle="bold" />
-
-        <Switch
-            android:id="@+id/switch_overlay"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="20dp"
-            android:focusable="true"
-            android:text="Показывать часы поверх всех приложений"
-            android:textColor="#E2E8F0" />
-
-        <Switch
-            android:id="@+id/switch_autostart"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:focusable="true"
-            android:text="Автозапуск при включении ТВ"
-            android:textColor="#E2E8F0" />
-
-        <Switch
-            android:id="@+id/switch_24h"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:focusable="true"
-            android:text="24-часовой формат времени"
-            android:textColor="#E2E8F0" />
-
-        <TextView
-            android:id="@+id/tv_clock_size_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Размер цифр часов: 28 sp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_clock_size"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="30" />
-
-        <TextView
-            android:id="@+id/tv_donut_size_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Размер иконки Гомера: 40 dp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_donut_size"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="48" />
-
-        <TextView
-            android:id="@+id/tv_corner_radius_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Скругление углов: 12 dp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_corner_radius"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="28" />
-
-        <EditText
-            android:id="@+id/et_alert_title"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="16dp"
-            android:hint="Название таймера или напоминания"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
-
-        <EditText
-            android:id="@+id/et_timer_minutes"
-            android:layout_width="220dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:hint="Минуты (например, 15)"
-            android:inputType="number"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
-
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_app_launcher" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TV Часы — Настройка на экране ТВ"
+                    android:textColor="#F8FAFC"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="D-pad навигация · Таймеры, будильники, пресеты и защита OLED"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Карточка 1: Права и проверка уведомлений -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:orientation="horizontal">
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Разрешения и быстрый тест"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_grant_overlay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="1. Поверх окон"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_grant_accessibility"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="2. Сброс с пульта"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_test_donut"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Тест таймера (Гомер)"
+                    android:textColor="#FDE047" />
+
+                <Button
+                    android:id="@+id/btn_test_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Тест будильника"
+                    android:textColor="#FBBF24" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Карточка 2: Таймеры, будильники, напоминания, пресеты и список -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Таймеры, будильники и напоминания"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_mode_timer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Таймер"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_mode_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Будильник"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_mode_reminder"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Напоминание"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/et_alert_title"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:hint="Название сигнала (например, Пицца или Подъём)"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B" />
+
+            <LinearLayout
+                android:id="@+id/row_timer_fields"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/et_timer_minutes"
+                    android:layout_width="220dp"
+                    android:layout_height="48dp"
+                    android:hint="Минуты (например, 15)"
+                    android:inputType="number"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/row_time_fields"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/et_target_time"
+                    android:layout_width="180dp"
+                    android:layout_height="48dp"
+                    android:hint="Время ЧЧ:ММ (21:00)"
+                    android:text="21:00"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B" />
+
+                <Switch
+                    android:id="@+id/switch_repeat_daily"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="16dp"
+                    android:checked="true"
+                    android:focusable="true"
+                    android:text="Повторять ежедневно"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/btn_add_timer"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/tv_button_selector"
                 android:focusable="true"
-                android:text="Запустить таймер" />
+                android:paddingHorizontal="20dp"
+                android:text="Добавить сигнал"
+                android:textColor="#FBBF24" />
 
-            <Button
-                android:id="@+id/btn_test_donut"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:focusable="true"
-                android:text="Тест иконки с пончиком" />
+                android:layout_marginTop="14dp"
+                android:text="Быстрые пресеты:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_preset_workday"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Рабочее время"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btn_preset_evening"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Вечер отдыха"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btn_preset_morning"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Утренний режим"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Активные сигналы (пауза и удаление):"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/ll_alerts_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
         </LinearLayout>
 
+        <!-- Карточка 3: Внешний вид, угол экрана, OLED и значки -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="16dp"
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-            <Button
-                android:id="@+id/btn_grant_overlay"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:focusable="true"
-                android:text="1. Разрешить поверх окон" />
+                android:text="Положение на экране, защита OLED и значки"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btn_grant_accessibility"
+            <Switch
+                android:id="@+id/switch_overlay"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:focusable="true"
+                android:text="Показывать часы поверх всех приложений"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_autostart"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Автозапуск при включении ТВ"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_24h"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="24-часовой формат времени"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_oled_shift"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Защита OLED от выгорания (сдвиг пикселей ±3 px)"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_dismiss_any_key"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Сброс уведомления любой кнопкой пульта"
+                android:textColor="#E2E8F0" />
+
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginTop="12dp"
+                android:text="Угол экрана:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_corner_tl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Верх левый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_tr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Верх правый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_bl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Низ левый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_br"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Низ правый"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Стиль значков уведомления:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_style_auto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Разные по типу"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_homer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Гомер"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_bell"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Звонок"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_minimal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Кольцо"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_clock_size_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Размер цифр часов: 28 sp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_clock_size"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
                 android:focusable="true"
-                android:text="2. Разрешить сброс с пульта" />
+                android:max="30" />
+
+            <TextView
+                android:id="@+id/tv_donut_size_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Размер иконки уведомления: 40 dp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_donut_size"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:focusable="true"
+                android:max="48" />
+
+            <TextView
+                android:id="@+id/tv_corner_radius_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Скругление углов: 12 dp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_corner_radius"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:focusable="true"
+                android:max="28" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

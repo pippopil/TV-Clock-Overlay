@@ -1,10 +1,23 @@
 export type AlertType = 'timer' | 'alarm' | 'reminder';
 
 export type RemoteDismissKey =
+  | 'ANY_KEY'
   | 'KEYCODE_PROG_RED'
   | 'KEYCODE_MEDIA_STOP'
   | 'LONG_PRESS_BACK'
   | 'KEYCODE_F12';
+
+export type OverlayCorner =
+  | 'top_left'
+  | 'top_right'
+  | 'bottom_left'
+  | 'bottom_right';
+
+export type AlertIconStyle =
+  | 'auto_by_type'
+  | 'homer_donut'
+  | 'neon_bell'
+  | 'minimal_pulse';
 
 export type SimulatedTvApp = 'cinema' | 'youtube' | 'clock_menu';
 
@@ -19,6 +32,9 @@ export interface ClockSettings {
   donutIconSizePx: number;
   cornerRadiusPx: number;
   edgePaddingPx: number;
+  overlayCorner: OverlayCorner;
+  oledPixelShift: boolean;
+  alertIconStyle: AlertIconStyle;
   dismissKey: RemoteDismissKey;
   soundEnabled: false;
 }
@@ -46,6 +62,14 @@ export interface RemoteKeyMeta {
 }
 
 export const REMOTE_DISMISS_KEYS: RemoteKeyMeta[] = [
+  {
+    id: 'ANY_KEY',
+    label: 'Любая кнопка пульта',
+    shortLabel: 'Любая кнопка',
+    androidKeycodeConst: 'Any KeyEvent.ACTION_DOWN (без блокировки)',
+    keyboardShortcut: 'Любая клавиша / кнопка пульта',
+    description: 'При активной иконке нажатие любой кнопки сбрасывает уведомление и сразу передаёт сигнал в ТВ-приложение.',
+  },
   {
     id: 'KEYCODE_PROG_RED',
     label: 'Красная кнопка пульта (PROG_RED)',
@@ -80,6 +104,69 @@ export const REMOTE_DISMISS_KEYS: RemoteKeyMeta[] = [
   },
 ];
 
+export interface OverlayCornerMeta {
+  id: OverlayCorner;
+  label: string;
+  shortLabel: string;
+  androidGravity: string;
+}
+
+export const OVERLAY_CORNERS: OverlayCornerMeta[] = [
+  {
+    id: 'top_left',
+    label: 'Верхний левый',
+    shortLabel: 'Сверху слева',
+    androidGravity: 'Gravity.TOP or Gravity.START',
+  },
+  {
+    id: 'top_right',
+    label: 'Верхний правый',
+    shortLabel: 'Сверху справа',
+    androidGravity: 'Gravity.TOP or Gravity.END',
+  },
+  {
+    id: 'bottom_left',
+    label: 'Нижний левый',
+    shortLabel: 'Снизу слева',
+    androidGravity: 'Gravity.BOTTOM or Gravity.START',
+  },
+  {
+    id: 'bottom_right',
+    label: 'Нижний правый',
+    shortLabel: 'Снизу справа',
+    androidGravity: 'Gravity.BOTTOM or Gravity.END',
+  },
+];
+
+export interface AlertStyleMeta {
+  id: AlertIconStyle;
+  label: string;
+  description: string;
+}
+
+export const ALERT_ICON_STYLES: AlertStyleMeta[] = [
+  {
+    id: 'auto_by_type',
+    label: 'Разные по типу сигнала',
+    description: 'Таймер — Гомер с пончиком, будильник — неоновый звонок, напоминание — звезда.',
+  },
+  {
+    id: 'homer_donut',
+    label: 'Всегда Гомер с пончиком',
+    description: 'Классическая анимация Гомера с розовым пончиком для любых срабатываний.',
+  },
+  {
+    id: 'neon_bell',
+    label: 'Янтарный колокольчик',
+    description: 'Чёткий пульсирующий колокольчик для будильников и важных дел.',
+  },
+  {
+    id: 'minimal_pulse',
+    label: 'Минималистичное кольцо',
+    description: 'Аккуратный световой маячок без иллюстраций, не отвлекает от фильма.',
+  },
+];
+
 export const DEFAULT_SETTINGS: ClockSettings = {
   overlayEnabled: true,
   autostartOnBoot: true,
@@ -91,7 +178,10 @@ export const DEFAULT_SETTINGS: ClockSettings = {
   donutIconSizePx: 40,
   cornerRadiusPx: 12,
   edgePaddingPx: 28,
-  dismissKey: 'KEYCODE_PROG_RED',
+  overlayCorner: 'top_right',
+  oledPixelShift: true,
+  alertIconStyle: 'auto_by_type',
+  dismissKey: 'ANY_KEY',
   soundEnabled: false,
 };
 
@@ -297,6 +387,21 @@ export function shouldDismissAlertOnRemoteKey(
     return { shouldDismiss: false, consumed: false };
   }
 
+  if (configuredKey === 'ANY_KEY') {
+    const isModifierOnly =
+      pressedKey === 'Shift' ||
+      pressedKey === 'Control' ||
+      pressedKey === 'Alt' ||
+      pressedKey === 'Meta' ||
+      pressedKey === 'CapsLock' ||
+      pressedKey === 'Tab';
+    if (isModifierOnly || !pressedKey) {
+      return { shouldDismiss: false, consumed: false };
+    }
+    // Dismiss visual alert on ANY button press while letting the key pass through to the TV app
+    return { shouldDismiss: true, consumed: false };
+  }
+
   let matched = false;
   switch (configuredKey) {
     case 'KEYCODE_PROG_RED':
@@ -499,6 +604,89 @@ export function getNearestRunningTimer(
     durationSec,
     remainingRatio,
     elapsedRatio: 1 - remainingRatio,
+  };
+}
+
+const PIXEL_SHIFT_ORBIT: Array<{ dx: number; dy: number }> = [
+  { dx: 0, dy: 0 },
+  { dx: 2, dy: 0 },
+  { dx: 3, dy: 2 },
+  { dx: 2, dy: 3 },
+  { dx: 0, dy: 3 },
+  { dx: -2, dy: 2 },
+  { dx: -3, dy: 0 },
+  { dx: -2, dy: -2 },
+];
+
+export function getOledPixelShiftOffset(
+  elapsedSeconds: number,
+  enabled: boolean,
+  intervalSeconds: number = 30
+): { dx: number; dy: number } {
+  if (!enabled) {
+    return { dx: 0, dy: 0 };
+  }
+  const safeInterval = Math.max(1, Math.floor(intervalSeconds));
+  const step = Math.floor(Math.max(0, elapsedSeconds) / safeInterval) % PIXEL_SHIFT_ORBIT.length;
+  return PIXEL_SHIFT_ORBIT[step];
+}
+
+export type ResolvedAlertIconKind =
+  | 'homer_donut'
+  | 'neon_bell'
+  | 'reminder_star'
+  | 'minimal_pulse';
+
+export function resolveAlertVisualBadge(
+  alertType: AlertType,
+  styleMode: AlertIconStyle
+): {
+  iconKind: ResolvedAlertIconKind;
+  typeTag: string;
+  accentTextClass: string;
+} {
+  if (styleMode === 'auto_by_type') {
+    if (alertType === 'alarm') {
+      return {
+        iconKind: 'neon_bell',
+        typeTag: 'Будильник',
+        accentTextClass: 'text-amber-300',
+      };
+    }
+    if (alertType === 'reminder') {
+      return {
+        iconKind: 'reminder_star',
+        typeTag: 'Напоминание',
+        accentTextClass: 'text-cyan-300',
+      };
+    }
+    return {
+      iconKind: 'homer_donut',
+      typeTag: 'Таймер',
+      accentTextClass: 'text-pink-300',
+    };
+  }
+
+  if (styleMode === 'neon_bell') {
+    return {
+      iconKind: 'neon_bell',
+      typeTag: alertType === 'alarm' ? 'Будильник' : alertType === 'timer' ? 'Таймер' : 'Напоминание',
+      accentTextClass: 'text-amber-300',
+    };
+  }
+
+  if (styleMode === 'minimal_pulse') {
+    return {
+      iconKind: 'minimal_pulse',
+      typeTag: alertType === 'alarm' ? 'Будильник' : alertType === 'timer' ? 'Таймер' : 'Напоминание',
+      accentTextClass: 'text-emerald-300',
+    };
+  }
+
+  return {
+    iconKind: 'homer_donut',
+    typeTag: alertType === 'alarm' ? 'Будильник' : alertType === 'timer' ? 'Таймер' : 'Напоминание',
+    accentTextClass: 'text-pink-300',
   };
 }
 

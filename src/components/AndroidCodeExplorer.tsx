@@ -47,8 +47,9 @@ export const AndroidCodeExplorer: React.FC<AndroidCodeExplorerProps> = ({
             Исходный код Android TV (Kotlin + Gradle)
           </h2>
           <p className="text-sm text-slate-400 mt-0.5">
-            Все выбранные настройки (прозрачность {settings.opacityPercent}%, отступ{' '}
-            {settings.edgePaddingPx} px, кнопка сброса {settings.dismissKey}) автоматически вшиты в проект.
+            Все выбранные настройки (угол {settings.overlayCorner}, сдвиг OLED{' '}
+            {settings.oledPixelShift ? 'вкл' : 'выкл'}, стиль {settings.alertIconStyle}, прозрачность{' '}
+            {settings.opacityPercent}%, сброс {settings.dismissKey}) автоматически вшиты в проект.
           </p>
         </div>
 

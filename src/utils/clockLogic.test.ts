@@ -9,6 +9,8 @@ import {
   formatClockTime,
   formatCountdown,
   getNearestRunningTimer,
+  getOledPixelShiftOffset,
+  resolveAlertVisualBadge,
   shouldDismissAlertOnRemoteKey,
   tickAlerts,
 } from './clockLogic';
@@ -91,6 +93,26 @@ test('remote dismiss never intercepts normal D-pad navigation or inactive alerts
     shouldDismissAlertOnRemoteKey('KEYCODE_PROG_RED', false, 'KEYCODE_PROG_RED', true),
     { shouldDismiss: true, consumed: true }
   );
+
+  // ANY_KEY mode: does nothing when no alert is active
+  assert.deepEqual(
+    shouldDismissAlertOnRemoteKey('ArrowRight', false, 'ANY_KEY', false),
+    { shouldDismiss: false, consumed: false }
+  );
+
+  // ANY_KEY mode: any button dismisses active alert AND passes through (consumed: false)
+  for (const anyKey of ['ArrowRight', 'Enter', 'Escape', 'Home', 'KEYCODE_PROG_RED', 'a']) {
+    assert.deepEqual(
+      shouldDismissAlertOnRemoteKey(anyKey, false, 'ANY_KEY', true),
+      { shouldDismiss: true, consumed: false }
+    );
+  }
+
+  // Pure modifier keys do not accidentally dismiss
+  assert.deepEqual(
+    shouldDismissAlertOnRemoteKey('Shift', false, 'ANY_KEY', true),
+    { shouldDismiss: false, consumed: false }
+  );
 });
 
 test('applyAlertPreset adds curated alerts and skips duplicates on repeat', () => {
@@ -120,4 +142,22 @@ test('getNearestRunningTimer picks timer closest to completion and calculates ra
   assert.equal(nearest.elapsedRatio, 0.75);
 
   assert.equal(getNearestRunningTimer([tDone]), null);
+});
+
+test('getOledPixelShiftOffset stays zero when disabled and cycles subtly when enabled', () => {
+  assert.deepEqual(getOledPixelShiftOffset(45, false), { dx: 0, dy: 0 });
+  assert.deepEqual(getOledPixelShiftOffset(0, true, 30), { dx: 0, dy: 0 });
+  assert.deepEqual(getOledPixelShiftOffset(30, true, 30), { dx: 2, dy: 0 });
+  assert.deepEqual(getOledPixelShiftOffset(60, true, 30), { dx: 3, dy: 2 });
+  assert.deepEqual(getOledPixelShiftOffset(240, true, 30), { dx: 0, dy: 0 });
+});
+
+test('resolveAlertVisualBadge chooses distinct icons per alert type or honors explicit style', () => {
+  assert.equal(resolveAlertVisualBadge('timer', 'auto_by_type').iconKind, 'homer_donut');
+  assert.equal(resolveAlertVisualBadge('alarm', 'auto_by_type').iconKind, 'neon_bell');
+  assert.equal(resolveAlertVisualBadge('reminder', 'auto_by_type').iconKind, 'reminder_star');
+
+  assert.equal(resolveAlertVisualBadge('timer', 'neon_bell').iconKind, 'neon_bell');
+  assert.equal(resolveAlertVisualBadge('alarm', 'minimal_pulse').iconKind, 'minimal_pulse');
+  assert.equal(resolveAlertVisualBadge('alarm', 'homer_donut').iconKind, 'homer_donut');
 });

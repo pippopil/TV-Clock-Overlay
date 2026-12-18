@@ -9,6 +9,8 @@ export interface GeneratedAndroidFile {
 
 function getKeycodeCheckKotlin(dismissKey: RemoteDismissKey): string {
   switch (dismissKey) {
+    case 'ANY_KEY':
+      return `event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0`;
     case 'KEYCODE_PROG_RED':
       return `event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_PROG_RED`;
     case 'KEYCODE_MEDIA_STOP':
@@ -20,13 +22,21 @@ function getKeycodeCheckKotlin(dismissKey: RemoteDismissKey): string {
   }
 }
 
+function getSpecificKeycodeFallbackKotlin(dismissKey: RemoteDismissKey): string {
+  if (dismissKey === 'ANY_KEY') {
+    return `event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_PROG_RED`;
+  }
+  return getKeycodeCheckKotlin(dismissKey);
+}
+
 export function generateAndroidTvProjectFiles(
   settings: ClockSettings
 ): GeneratedAndroidFile[] {
   const textSizeSp = Math.round(settings.clockFontSizePx);
   const donutSizeDp = Math.round(settings.donutIconSizePx);
   const cornerRadiusDp = Math.round(settings.cornerRadiusPx);
-  const keycodeExpr = getKeycodeCheckKotlin(settings.dismissKey);
+  const anyKeyDefault = settings.dismissKey === 'ANY_KEY';
+  const specificKeyExpr = getSpecificKeycodeFallbackKotlin(settings.dismissKey);
 
   return [
     {
@@ -412,11 +422,24 @@ class OverlayClockService : Service() {
     private var dateText: TextView? = null
     private var donutBadge: LinearLayout? = null
     private var donutImage: ImageView? = null
+    private var alertTypeLabel: TextView? = null
     private var alertLabel: TextView? = null
     private var timerContainer: LinearLayout? = null
     private var timerRemainingText: TextView? = null
     private var timerProgressBar: ProgressBar? = null
     private var pulseAnimator: ObjectAnimator? = null
+    private var oledShiftTick: Int = 0
+
+    private val pixelShiftOrbit = listOf(
+        Pair(0, 0),
+        Pair(2, 0),
+        Pair(3, 2),
+        Pair(2, 3),
+        Pair(0, 3),
+        Pair(-2, 2),
+        Pair(-3, 0),
+        Pair(-2, -2)
+    )
 
     private val handler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
@@ -443,9 +466,26 @@ class OverlayClockService : Service() {
                 updateClockAndAlerts()
             }
             ACTION_DISMISS_ALERT -> dismissActiveVisualAlerts()
-            ACTION_TEST_ALERT -> showVisualAlert("Тест напоминания")
+            ACTION_TEST_ALERT -> {
+                val type = intent.getStringExtra("alert_type") ?: "timer"
+                val title = intent.getStringExtra("alert_title") ?: if (type == "alarm") "Утренний будильник" else "Тест напоминания"
+                showVisualAlert(title, type)
+            }
         }
         return START_STICKY
+    }
+
+    private fun resolveOverlayGravity(corner: String): Int = when (corner) {
+        "top_left" -> Gravity.TOP or Gravity.START
+        "bottom_left" -> Gravity.BOTTOM or Gravity.START
+        "bottom_right" -> Gravity.BOTTOM or Gravity.END
+        else -> Gravity.TOP or Gravity.END
+    }
+
+    private fun currentPixelShift(): Pair<Int, Int> {
+        if (!prefs.oledPixelShift) return Pair(0, 0)
+        val step = (oledShiftTick / 30) % pixelShiftOrbit.size
+        return pixelShiftOrbit[step]
     }
 
     private fun attachOverlayIfPermitted() {
@@ -456,6 +496,7 @@ class OverlayClockService : Service() {
         dateText = view.findViewById(R.id.tv_overlay_date)
         donutBadge = view.findViewById(R.id.donut_alert_container)
         donutImage = view.findViewById(R.id.iv_homer_donut)
+        alertTypeLabel = view.findViewById(R.id.tv_alert_type)
         alertLabel = view.findViewById(R.id.tv_alert_label)
         timerContainer = view.findViewById(R.id.timer_progress_container)
         timerRemainingText = view.findViewById(R.id.tv_timer_remaining)
@@ -471,7 +512,7 @@ class OverlayClockService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
+            gravity = resolveOverlayGravity(prefs.overlayCorner)
             x = prefs.edgePaddingPx
             y = prefs.edgePaddingPx
         }
@@ -504,9 +545,16 @@ class OverlayClockService : Service() {
         bgDrawable.cornerRadius = prefs.cornerRadiusDp * density
         view.background = bgDrawable
 
+        updateOverlayLayoutPosition()
+    }
+
+    private fun updateOverlayLayoutPosition() {
+        val view = overlayView ?: return
         val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.x = prefs.edgePaddingPx
-        lp.y = prefs.edgePaddingPx
+        val (shiftX, shiftY) = currentPixelShift()
+        lp.gravity = resolveOverlayGravity(prefs.overlayCorner)
+        lp.x = (prefs.edgePaddingPx + shiftX).coerceAtLeast(0)
+        lp.y = (prefs.edgePaddingPx + shiftY).coerceAtLeast(0)
         windowManager.updateViewLayout(view, lp)
     }
 
@@ -521,10 +569,16 @@ class OverlayClockService : Service() {
         clockText?.text = SimpleDateFormat(pattern, Locale("ru")).format(now)
         dateText?.text = SimpleDateFormat("EE, d MMM", Locale("ru")).format(now)
 
+        // Защита OLED от выгорания: мягкий сдвиг позиции каждые 30 секунд
+        oledShiftTick += 1
+        if (prefs.oledPixelShift && oledShiftTick % 30 == 0) {
+            updateOverlayLayoutPosition()
+        }
+
         // Тихая проверка таймеров, будильников и напоминаний (без звука!)
-        val newlyFiredTitle = prefs.tickAlerts(now)
-        if (newlyFiredTitle != null) {
-            showVisualAlert(newlyFiredTitle)
+        val newlyFiredAlert = prefs.tickAlerts(now)
+        if (newlyFiredAlert != null) {
+            showVisualAlert(newlyFiredAlert.title, newlyFiredAlert.type)
         } else if (!prefs.hasAnyTriggeredAlert() && isAlertActive) {
             hideVisualAlert()
         }
@@ -543,10 +597,46 @@ class OverlayClockService : Service() {
         }
     }
 
-    fun showVisualAlert(title: String) {
+    fun showVisualAlert(title: String, alertType: String = "timer") {
         isAlertActive = true
         donutBadge?.visibility = View.VISIBLE
         alertLabel?.text = title
+
+        val resolvedKind = when (prefs.alertIconStyle) {
+            "homer_donut" -> "homer_donut"
+            "neon_bell" -> "neon_bell"
+            "minimal_pulse" -> "minimal_pulse"
+            else -> when (alertType) {
+                "alarm" -> "neon_bell"
+                "reminder" -> "reminder_star"
+                else -> "homer_donut"
+            }
+        }
+
+        val iconRes = when (resolvedKind) {
+            "neon_bell" -> R.drawable.ic_alarm_bell
+            "reminder_star" -> R.drawable.ic_reminder_star
+            "minimal_pulse" -> R.drawable.ic_minimal_ring
+            else -> R.drawable.ic_homer_donut
+        }
+        donutImage?.setImageResource(iconRes)
+
+        alertTypeLabel?.text = when (alertType) {
+            "alarm" -> "БУДИЛЬНИК"
+            "reminder" -> "НАПОМИНАНИЕ"
+            else -> "ТАЙМЕР"
+        }
+        alertTypeLabel?.setTextColor(
+            Color.parseColor(
+                when (resolvedKind) {
+                    "neon_bell" -> "#FBBF24"
+                    "reminder_star" -> "#22D3EE"
+                    "minimal_pulse" -> "#34D399"
+                    else -> "#F472B6"
+                }
+            )
+        )
+
         if (pulseAnimator == null && donutImage != null) {
             pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
                 donutImage,
@@ -586,7 +676,7 @@ class OverlayClockService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("TV Часы активны")
-            .setContentText("Отображение времени в правом верхнем углу")
+            .setContentText("Часы поверх всех приложений · тихие уведомления")
             .setSmallIcon(R.drawable.ic_homer_donut)
             .setSilent(true)
             .build()
@@ -653,16 +743,28 @@ class RemoteDismissAccessibilityService : AccessibilityService() {
             return false
         }
 
-        // 2. Срабатывает ТОЛЬКО на выбранную в основном меню кнопку пульта
-        // Обычные стрелки D-pad, OK, Громкость, короткий Back не затрагиваются
-        val matchesConfiguredDismissKey = ${keycodeExpr}
+        val prefs = PrefsManager(this)
+        if (prefs.dismissOnAnyKey) {
+            // 2a. Режим «Любая кнопка»: при первом нажатии любой кнопки сбрасываем уведомление,
+            // но возвращаем false, чтобы кнопка сразу сработала в активном ТВ-приложении
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val dismissIntent = Intent(this, OverlayClockService::class.java).apply {
+                    action = OverlayClockService.ACTION_DISMISS_ALERT
+                }
+                startService(dismissIntent)
+            }
+            return false
+        }
+
+        // 2b. Режим конкретной кнопки пульта: срабатывает только на выбранную кнопку
+        val matchesConfiguredDismissKey = ${specificKeyExpr}
 
         if (matchesConfiguredDismissKey) {
             val dismissIntent = Intent(this, OverlayClockService::class.java).apply {
                 action = OverlayClockService.ACTION_DISMISS_ALERT
             }
             startService(dismissIntent)
-            // Возвращаем true только для самой кнопки сброса в момент активного напоминания
+            // Возвращаем true только для самой выделенной кнопки сброса в момент активного напоминания
             return true
         }
 
@@ -747,6 +849,22 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("edge_padding_px", ${settings.edgePaddingPx})
         set(value) = prefs.edit().putInt("edge_padding_px", value).apply()
 
+    var dismissOnAnyKey: Boolean
+        get() = prefs.getBoolean("dismiss_any_key", ${anyKeyDefault})
+        set(value) = prefs.edit().putBoolean("dismiss_any_key", value).apply()
+
+    var overlayCorner: String
+        get() = prefs.getString("overlay_corner", "${settings.overlayCorner}") ?: "${settings.overlayCorner}"
+        set(value) = prefs.edit().putString("overlay_corner", value).apply()
+
+    var oledPixelShift: Boolean
+        get() = prefs.getBoolean("oled_pixel_shift", ${settings.oledPixelShift})
+        set(value) = prefs.edit().putBoolean("oled_pixel_shift", value).apply()
+
+    var alertIconStyle: String
+        get() = prefs.getString("alert_icon_style", "${settings.alertIconStyle}") ?: "${settings.alertIconStyle}"
+        set(value) = prefs.edit().putString("alert_icon_style", value).apply()
+
     fun getAlerts(): MutableList<TvAlert> {
         val raw = prefs.getString("alerts_json", null) ?: return mutableListOf()
         val type = object : TypeToken<MutableList<TvAlert>>() {}.type
@@ -757,12 +875,12 @@ class PrefsManager(context: Context) {
         prefs.edit().putString("alerts_json", gson.toJson(list)).apply()
     }
 
-    fun tickAlerts(now: Date): String? {
+    fun tickAlerts(now: Date): TvAlert? {
         val list = getAlerts()
         if (list.isEmpty()) return null
         val hhmm = SimpleDateFormat("HH:mm", Locale.US).format(now)
         val minuteKey = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now)
-        var newlyFiredTitle: String? = null
+        var newlyFiredAlert: TvAlert? = null
         var changed = false
 
         for (item in list) {
@@ -772,7 +890,7 @@ class PrefsManager(context: Context) {
                 changed = true
                 if (item.remainingSec <= 0) {
                     item.triggered = true
-                    newlyFiredTitle = item.title
+                    newlyFiredAlert = item
                 }
             } else if ((item.type == "alarm" || item.type == "reminder") &&
                 item.targetHHMM == hhmm &&
@@ -781,12 +899,12 @@ class PrefsManager(context: Context) {
             ) {
                 item.triggered = true
                 item.lastMinuteKey = minuteKey
-                newlyFiredTitle = item.title
+                newlyFiredAlert = item
                 changed = true
             }
         }
         if (changed) saveAlerts(list)
-        return newlyFiredTitle
+        return newlyFiredAlert
     }
 
     fun hasAnyTriggeredAlert(): Boolean = getAlerts().any { it.triggered }
@@ -817,25 +935,37 @@ class PrefsManager(context: Context) {
     {
       path: 'app/src/main/java/com/tvclock/overlay/MainActivity.kt',
       language: 'kotlin',
-      description: 'Основное меню настройки приложения (D-pad навигация, выдача прав и добавление таймеров/напоминаний)',
+      description: 'Полноценное ТВ-меню для пульта: D-pad фокус, будильники, напоминания, пресеты, список сигналов, углы и OLED-защита',
       content: `package com.tvclock.overlay
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: PrefsManager
+    private lateinit var alertsContainer: LinearLayout
+    private lateinit var rowTimerFields: LinearLayout
+    private lateinit var rowTimeFields: LinearLayout
+    private lateinit var switchRepeatDaily: Switch
+
+    private var selectedMode: String = "timer" // "timer" | "alarm" | "reminder"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -845,26 +975,93 @@ class MainActivity : AppCompatActivity() {
         val switchOverlay = findViewById<Switch>(R.id.switch_overlay)
         val switchAutostart = findViewById<Switch>(R.id.switch_autostart)
         val switch24h = findViewById<Switch>(R.id.switch_24h)
+        val switchOledShift = findViewById<Switch>(R.id.switch_oled_shift)
+        val switchDismissAny = findViewById<Switch>(R.id.switch_dismiss_any_key)
         val seekClockSize = findViewById<SeekBar>(R.id.seek_clock_size)
         val labelClockSize = findViewById<TextView>(R.id.tv_clock_size_value)
         val seekDonutSize = findViewById<SeekBar>(R.id.seek_donut_size)
         val labelDonutSize = findViewById<TextView>(R.id.tv_donut_size_value)
         val seekCornerRadius = findViewById<SeekBar>(R.id.seek_corner_radius)
         val labelCornerRadius = findViewById<TextView>(R.id.tv_corner_radius_value)
-        val editTimerMinutes = findViewById<EditText>(R.id.et_timer_minutes)
+
         val editTitle = findViewById<EditText>(R.id.et_alert_title)
+        val editTimerMinutes = findViewById<EditText>(R.id.et_timer_minutes)
+        val editTargetTime = findViewById<EditText>(R.id.et_target_time)
+        rowTimerFields = findViewById(R.id.row_timer_fields)
+        rowTimeFields = findViewById(R.id.row_time_fields)
+        switchRepeatDaily = findViewById(R.id.switch_repeat_daily)
+        alertsContainer = findViewById(R.id.ll_alerts_container)
 
         switchOverlay.isChecked = prefs.overlayEnabled
         switchAutostart.isChecked = prefs.autostartOnBoot
         switch24h.isChecked = prefs.use24Hour
+        switchOledShift.isChecked = prefs.oledPixelShift
+        switchDismissAny.isChecked = prefs.dismissOnAnyKey
+
+        val btnModeTimer = findViewById<Button>(R.id.btn_mode_timer)
+        val btnModeAlarm = findViewById<Button>(R.id.btn_mode_alarm)
+        val btnModeReminder = findViewById<Button>(R.id.btn_mode_reminder)
+
+        fun updateModeUi(mode: String) {
+            selectedMode = mode
+            btnModeTimer.isSelected = mode == "timer"
+            btnModeAlarm.isSelected = mode == "alarm"
+            btnModeReminder.isSelected = mode == "reminder"
+            rowTimerFields.visibility = if (mode == "timer") View.VISIBLE else View.GONE
+            rowTimeFields.visibility = if (mode == "timer") View.GONE else View.VISIBLE
+            switchRepeatDaily.visibility = if (mode == "alarm") View.VISIBLE else View.GONE
+        }
+
+        btnModeTimer.setOnClickListener { updateModeUi("timer") }
+        btnModeAlarm.setOnClickListener { updateModeUi("alarm") }
+        btnModeReminder.setOnClickListener { updateModeUi("reminder") }
+        updateModeUi("timer")
+
+        // Выбор угла экрана на ТВ
+        val cornerButtons = mapOf(
+            "top_left" to findViewById<Button>(R.id.btn_corner_tl),
+            "top_right" to findViewById<Button>(R.id.btn_corner_tr),
+            "bottom_left" to findViewById<Button>(R.id.btn_corner_bl),
+            "bottom_right" to findViewById<Button>(R.id.btn_corner_br)
+        )
+        fun refreshCornerSelection() {
+            cornerButtons.forEach { (id, btn) -> btn.isSelected = prefs.overlayCorner == id }
+        }
+        cornerButtons.forEach { (id, btn) ->
+            btn.setOnClickListener {
+                prefs.overlayCorner = id
+                refreshCornerSelection()
+                refreshOverlayService()
+            }
+        }
+        refreshCornerSelection()
+
+        // Выбор значков и стиля уведомлений
+        val styleButtons = mapOf(
+            "auto_by_type" to findViewById<Button>(R.id.btn_style_auto),
+            "homer_donut" to findViewById<Button>(R.id.btn_style_homer),
+            "neon_bell" to findViewById<Button>(R.id.btn_style_bell),
+            "minimal_pulse" to findViewById<Button>(R.id.btn_style_minimal)
+        )
+        fun refreshStyleSelection() {
+            styleButtons.forEach { (id, btn) -> btn.isSelected = prefs.alertIconStyle == id }
+        }
+        styleButtons.forEach { (id, btn) ->
+            btn.setOnClickListener {
+                prefs.alertIconStyle = id
+                refreshStyleSelection()
+                refreshOverlayService()
+            }
+        }
+        refreshStyleSelection()
 
         seekClockSize.progress = (prefs.fontSizeSp - 18).coerceIn(0, 30)
-        labelClockSize.text = "\${prefs.fontSizeSp} sp"
+        labelClockSize.text = "Размер цифр часов: \${prefs.fontSizeSp} sp"
         seekClockSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val sp = 18 + progress
                 prefs.fontSizeSp = sp
-                labelClockSize.text = "\$sp sp"
+                labelClockSize.text = "Размер цифр часов: \$sp sp"
                 if (fromUser) refreshOverlayService()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -872,12 +1069,12 @@ class MainActivity : AppCompatActivity() {
         })
 
         seekDonutSize.progress = (prefs.donutSizeDp - 24).coerceIn(0, 48)
-        labelDonutSize.text = "\${prefs.donutSizeDp} dp"
+        labelDonutSize.text = "Размер иконки уведомления: \${prefs.donutSizeDp} dp"
         seekDonutSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val dp = 24 + progress
                 prefs.donutSizeDp = dp
-                labelDonutSize.text = "\$dp dp"
+                labelDonutSize.text = "Размер иконки уведомления: \$dp dp"
                 if (fromUser) refreshOverlayService()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -908,6 +1105,13 @@ class MainActivity : AppCompatActivity() {
             prefs.use24Hour = checked
             refreshOverlayService()
         }
+        switchOledShift.setOnCheckedChangeListener { _, checked ->
+            prefs.oledPixelShift = checked
+            refreshOverlayService()
+        }
+        switchDismissAny.setOnCheckedChangeListener { _, checked ->
+            prefs.dismissOnAnyKey = checked
+        }
 
         findViewById<Button>(R.id.btn_grant_overlay).setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
@@ -926,32 +1130,207 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btn_add_timer).setOnClickListener {
-            val mins = editTimerMinutes.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 5
-            val title = editTitle.text.toString().ifBlank { "Таймер ($mins мин)" }
             val list = prefs.getAlerts()
-            list.add(
-                TvAlert(
-                    id = UUID.randomUUID().toString(),
-                    type = "timer",
-                    title = title,
-                    enabled = true,
-                    durationSec = mins * 60,
-                    remainingSec = mins * 60
+            if (selectedMode == "timer") {
+                val mins = editTimerMinutes.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 5
+                val title = editTitle.text.toString().ifBlank { "Таймер (\$mins мин)" }
+                list.add(
+                    0,
+                    TvAlert(
+                        id = UUID.randomUUID().toString(),
+                        type = "timer",
+                        title = title,
+                        enabled = true,
+                        durationSec = mins * 60,
+                        remainingSec = mins * 60
+                    )
+                )
+            } else {
+                val rawTime = editTargetTime.text.toString().trim()
+                val validTime = if (Regex("^\\\\d{2}:\\\\d{2}$").matches(rawTime)) rawTime else "21:00"
+                val defaultTitle = if (selectedMode == "alarm") "Будильник \$validTime" else "Напоминание \$validTime"
+                val title = editTitle.text.toString().ifBlank { defaultTitle }
+                list.add(
+                    0,
+                    TvAlert(
+                        id = UUID.randomUUID().toString(),
+                        type = selectedMode,
+                        title = title,
+                        enabled = true,
+                        targetHHMM = validTime,
+                        repeatDaily = selectedMode == "alarm" && switchRepeatDaily.isChecked
+                    )
+                )
+            }
+            editTitle.text.clear()
+            prefs.saveAlerts(list)
+            renderAlertsList()
+            startOverlayService()
+        }
+
+        // Быстрые пресеты прямо с пульта ТВ
+        findViewById<Button>(R.id.btn_preset_workday).setOnClickListener {
+            applyPresetItems(
+                listOf(
+                    TvAlert(UUID.randomUUID().toString(), "reminder", "Перерыв на обед", true, targetHHMM = "13:00"),
+                    TvAlert(UUID.randomUUID().toString(), "reminder", "Разминка для глаз", true, targetHHMM = "16:00"),
+                    TvAlert(UUID.randomUUID().toString(), "timer", "Помодоро-фокус", true, durationSec = 1500, remainingSec = 1500)
                 )
             )
-            prefs.saveAlerts(list)
-            startOverlayService()
+        }
+        findViewById<Button>(R.id.btn_preset_evening).setOnClickListener {
+            applyPresetItems(
+                listOf(
+                    TvAlert(UUID.randomUUID().toString(), "timer", "Заварить чай", true, durationSec = 900, remainingSec = 900),
+                    TvAlert(UUID.randomUUID().toString(), "reminder", "Готовиться ко сну", true, targetHHMM = "22:30"),
+                    TvAlert(UUID.randomUUID().toString(), "reminder", "Выключить ТВ на ночь", true, targetHHMM = "23:00")
+                )
+            )
+        }
+        findViewById<Button>(R.id.btn_preset_morning).setOnClickListener {
+            applyPresetItems(
+                listOf(
+                    TvAlert(UUID.randomUUID().toString(), "alarm", "Утренний подъём", true, targetHHMM = "07:30", repeatDaily = true),
+                    TvAlert(UUID.randomUUID().toString(), "timer", "Утренняя зарядка", true, durationSec = 600, remainingSec = 600),
+                    TvAlert(UUID.randomUUID().toString(), "reminder", "Выпить стакан воды", true, targetHHMM = "08:15")
+                )
+            )
         }
 
         findViewById<Button>(R.id.btn_test_donut).setOnClickListener {
             val intent = Intent(this, OverlayClockService::class.java).apply {
                 action = OverlayClockService.ACTION_TEST_ALERT
+                putExtra("alert_type", "timer")
+                putExtra("alert_title", "Тест таймера")
             }
             ContextCompat.startForegroundService(this, intent)
         }
 
+        findViewById<Button>(R.id.btn_test_alarm).setOnClickListener {
+            val intent = Intent(this, OverlayClockService::class.java).apply {
+                action = OverlayClockService.ACTION_TEST_ALERT
+                putExtra("alert_type", "alarm")
+                putExtra("alert_title", "Тест будильника")
+            }
+            ContextCompat.startForegroundService(this, intent)
+        }
+
+        renderAlertsList()
+
         if (Settings.canDrawOverlays(this) && prefs.overlayEnabled) {
             startOverlayService()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderAlertsList()
+    }
+
+    private fun applyPresetItems(templates: List<TvAlert>) {
+        val current = prefs.getAlerts()
+        var added = 0
+        for (tpl in templates) {
+            val exists = current.any { it.type == tpl.type && it.title == tpl.title }
+            if (!exists) {
+                current.add(0, tpl)
+                added++
+            }
+        }
+        prefs.saveAlerts(current)
+        renderAlertsList()
+        startOverlayService()
+        Toast.makeText(
+            this,
+            if (added > 0) "Добавлено сигналов: \$added" else "Пресет уже добавлен",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun renderAlertsList() {
+        alertsContainer.removeAllViews()
+        val list = prefs.getAlerts()
+        if (list.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "Список сигналов пуст — добавьте таймер, будильник или выберите пресет выше."
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            alertsContainer.addView(empty)
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val pad = (12 * density).toInt()
+        val gap = (8 * density).toInt()
+
+        for (item in list) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(pad, pad, pad, pad)
+                setBackgroundResource(R.drawable.tv_card_selector)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = gap }
+            }
+
+            val typeLabel = when (item.type) {
+                "alarm" -> "Будильник"
+                "reminder" -> "Напоминание"
+                else -> "Таймер"
+            }
+            val timeStr = if (item.type == "timer") {
+                String.format(Locale.US, "%02d:%02d", item.remainingSec / 60, item.remainingSec % 60)
+            } else {
+                item.targetHHMM
+            }
+            val info = TextView(this).apply {
+                text = "\$typeLabel · \$timeStr — \${item.title}"
+                setTextColor(Color.parseColor(if (item.enabled) "#F8FAFC" else "#94A3B8"))
+                textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val btnToggle = Button(this).apply {
+                text = if (item.enabled) "Пауза" else "Вкл"
+                isFocusable = true
+                setTextColor(Color.parseColor("#F8FAFC"))
+                setBackgroundResource(R.drawable.tv_button_selector)
+                setOnClickListener {
+                    val updated = prefs.getAlerts()
+                    updated.find { it.id == item.id }?.let {
+                        it.enabled = !it.enabled
+                        if (it.enabled) it.triggered = false
+                    }
+                    prefs.saveAlerts(updated)
+                    renderAlertsList()
+                    refreshOverlayService()
+                }
+            }
+
+            val btnDelete = Button(this).apply {
+                text = "Удалить"
+                isFocusable = true
+                setTextColor(Color.parseColor("#FCA5A5"))
+                setBackgroundResource(R.drawable.tv_button_selector)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = gap }
+                setOnClickListener {
+                    val updated = prefs.getAlerts().filterNot { it.id == item.id }
+                    prefs.saveAlerts(updated)
+                    renderAlertsList()
+                    refreshOverlayService()
+                }
+            }
+
+            row.addView(info)
+            row.addView(btnToggle)
+            row.addView(btnDelete)
+            alertsContainer.addView(row)
         }
     }
 
@@ -1002,17 +1381,33 @@ class MainActivity : AppCompatActivity() {
             android:contentDescription="@string/donut_alert_desc"
             android:src="@drawable/ic_homer_donut" />
 
-        <TextView
-            android:id="@+id/tv_alert_label"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:maxWidth="140dp"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textColor="#FDE047"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tv_alert_type"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="ТАЙМЕР"
+                android:textColor="#F472B6"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_alert_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:maxWidth="140dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="#FDE047"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -1074,161 +1469,663 @@ class MainActivity : AppCompatActivity() {
     {
       path: 'app/src/main/res/layout/activity_main.xml',
       language: 'xml',
-      description: 'Макет основного меню настроек приложения для ТВ-пульта',
+      description: 'Макет ТВ-меню в стиле Android TV с карточками, D-pad фокусом, пресетами, списком сигналов и выбором угла',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0E14"
-    android:padding="40dp">
+    android:padding="32dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="TV Часы — Настройка оверлея"
-            android:textColor="#F8FAFC"
-            android:textSize="28sp"
-            android:textStyle="bold" />
-
-        <Switch
-            android:id="@+id/switch_overlay"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="20dp"
-            android:focusable="true"
-            android:text="Показывать часы поверх всех приложений"
-            android:textColor="#E2E8F0" />
-
-        <Switch
-            android:id="@+id/switch_autostart"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:focusable="true"
-            android:text="Автозапуск при включении ТВ"
-            android:textColor="#E2E8F0" />
-
-        <Switch
-            android:id="@+id/switch_24h"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:focusable="true"
-            android:text="24-часовой формат времени"
-            android:textColor="#E2E8F0" />
-
-        <TextView
-            android:id="@+id/tv_clock_size_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Размер цифр часов: ${textSizeSp} sp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_clock_size"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="30" />
-
-        <TextView
-            android:id="@+id/tv_donut_size_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Размер иконки Гомера: ${donutSizeDp} dp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_donut_size"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="48" />
-
-        <TextView
-            android:id="@+id/tv_corner_radius_value"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Скругление углов: ${cornerRadiusDp} dp"
-            android:textColor="#E2E8F0" />
-
-        <SeekBar
-            android:id="@+id/seek_corner_radius"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:focusable="true"
-            android:max="28" />
-
-        <EditText
-            android:id="@+id/et_alert_title"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="16dp"
-            android:hint="Название таймера или напоминания"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
-
-        <EditText
-            android:id="@+id/et_timer_minutes"
-            android:layout_width="220dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:hint="Минуты (например, 15)"
-            android:inputType="number"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
-
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_app_launcher" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TV Часы — Настройка на экране ТВ"
+                    android:textColor="#F8FAFC"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="D-pad навигация · Таймеры, будильники, пресеты и защита OLED"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Карточка 1: Права и проверка уведомлений -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:orientation="horizontal">
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Разрешения и быстрый тест"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_grant_overlay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="1. Поверх окон"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_grant_accessibility"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="2. Сброс с пульта"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_test_donut"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Тест таймера (Гомер)"
+                    android:textColor="#FDE047" />
+
+                <Button
+                    android:id="@+id/btn_test_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Тест будильника"
+                    android:textColor="#FBBF24" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Карточка 2: Таймеры, будильники, напоминания, пресеты и список -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Таймеры, будильники и напоминания"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_mode_timer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Таймер"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_mode_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Будильник"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_mode_reminder"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:text="Напоминание"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/et_alert_title"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:hint="Название сигнала (например, Пицца или Подъём)"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B" />
+
+            <LinearLayout
+                android:id="@+id/row_timer_fields"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/et_timer_minutes"
+                    android:layout_width="220dp"
+                    android:layout_height="48dp"
+                    android:hint="Минуты (например, 15)"
+                    android:inputType="number"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/row_time_fields"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/et_target_time"
+                    android:layout_width="180dp"
+                    android:layout_height="48dp"
+                    android:hint="Время ЧЧ:ММ (21:00)"
+                    android:text="21:00"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B" />
+
+                <Switch
+                    android:id="@+id/switch_repeat_daily"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="16dp"
+                    android:checked="true"
+                    android:focusable="true"
+                    android:text="Повторять ежедневно"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/btn_add_timer"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/tv_button_selector"
                 android:focusable="true"
-                android:text="Запустить таймер" />
+                android:paddingHorizontal="20dp"
+                android:text="Добавить сигнал"
+                android:textColor="#FBBF24" />
 
-            <Button
-                android:id="@+id/btn_test_donut"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:focusable="true"
-                android:text="Тест иконки с пончиком" />
+                android:layout_marginTop="14dp"
+                android:text="Быстрые пресеты:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_preset_workday"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Рабочее время"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btn_preset_evening"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Вечер отдыха"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btn_preset_morning"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Утренний режим"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Активные сигналы (пауза и удаление):"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/ll_alerts_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
         </LinearLayout>
 
+        <!-- Карточка 3: Внешний вид, угол экрана, OLED и значки -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="16dp"
+            android:background="@drawable/tv_card_selector"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-            <Button
-                android:id="@+id/btn_grant_overlay"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:focusable="true"
-                android:text="1. Разрешить поверх окон" />
+                android:text="Положение на экране, защита OLED и значки"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btn_grant_accessibility"
+            <Switch
+                android:id="@+id/switch_overlay"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:focusable="true"
+                android:text="Показывать часы поверх всех приложений"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_autostart"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Автозапуск при включении ТВ"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_24h"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="24-часовой формат времени"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_oled_shift"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Защита OLED от выгорания (сдвиг пикселей ±3 px)"
+                android:textColor="#E2E8F0" />
+
+            <Switch
+                android:id="@+id/switch_dismiss_any_key"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:focusable="true"
+                android:text="Сброс уведомления любой кнопкой пульта"
+                android:textColor="#E2E8F0" />
+
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginTop="12dp"
+                android:text="Угол экрана:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_corner_tl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Верх левый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_tr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Верх правый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_bl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Низ левый"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_corner_br"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Низ правый"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Стиль значков уведомления:"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_style_auto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Разные по типу"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_homer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Гомер"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_bell"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Звонок"
+                    android:textColor="#F8FAFC" />
+
+                <Button
+                    android:id="@+id/btn_style_minimal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/tv_button_selector"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:text="Кольцо"
+                    android:textColor="#F8FAFC" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_clock_size_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Размер цифр часов: ${textSizeSp} sp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_clock_size"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
                 android:focusable="true"
-                android:text="2. Разрешить сброс с пульта" />
+                android:max="30" />
+
+            <TextView
+                android:id="@+id/tv_donut_size_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Размер иконки уведомления: ${donutSizeDp} dp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_donut_size"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:focusable="true"
+                android:max="48" />
+
+            <TextView
+                android:id="@+id/tv_corner_radius_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Скругление углов: ${cornerRadiusDp} dp"
+                android:textColor="#E2E8F0" />
+
+            <SeekBar
+                android:id="@+id/seek_corner_radius"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:focusable="true"
+                android:max="28" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/tv_card_selector.xml',
+      language: 'xml',
+      description: 'Карточка Android TV с выделением фокуса при навигации с пульта D-pad',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#192234" />
+            <corners android:radius="14dp" />
+            <stroke android:width="2dp" android:color="#F59E0B" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#121722" />
+            <corners android:radius="14dp" />
+            <stroke android:width="1dp" android:color="#263145" />
+        </shape>
+    </item>
+</selector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/tv_button_selector.xml',
+      language: 'xml',
+      description: 'Кнопка для пульта Android TV с янтарной рамкой фокуса и состоянием выбора',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#B45309" />
+            <corners android:radius="10dp" />
+            <stroke android:width="2dp" android:color="#FDE68A" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#2D210B" />
+            <corners android:radius="10dp" />
+            <stroke android:width="1.5dp" android:color="#F59E0B" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#182132" />
+            <corners android:radius="10dp" />
+            <stroke android:width="1dp" android:color="#334155" />
+        </shape>
+    </item>
+</selector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_alarm_bell.xml',
+      language: 'xml',
+      description: 'Янтарный колокольчик будильника для оверлея Android TV',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#26F59E0B"
+        android:pathData="M32,4 a28,28 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M17,17 C20,12 24,10 27,12 M47,17 C44,12 40,10 37,12" />
+    <path
+        android:fillColor="#F59E0B"
+        android:strokeColor="#FEF3C7"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M32,14 C23,14 18,21 18,30 L18,39 L14,44 L50,44 L46,39 L46,30 C46,21 41,14 32,14 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M27,46 C27.8,49.5 29.8,51.5 32,51.5 C34.2,51.5 36.2,49.5 37,46 Z" />
+    <path
+        android:fillColor="#FDE047"
+        android:pathData="M32,8.5 a2.5,2.5 0 1,0 0.01,0 Z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_reminder_star.xml',
+      language: 'xml',
+      description: 'Бирюзовая звезда напоминания для оверлея Android TV',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#2606B6D4"
+        android:pathData="M32,4 a28,28 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:strokeColor="#ECFEFF"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M32,11 L37.8,24.2 L52,25.8 L41.2,35.4 L44.2,49.5 L32,42.2 L19.8,49.5 L22.8,35.4 L12,25.8 L26.2,24.2 Z" />
+    <path
+        android:fillColor="#083344"
+        android:pathData="M32,27 a5,5 0 1,0 0.01,0 Z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_minimal_ring.xml',
+      language: 'xml',
+      description: 'Минималистичный световой маячок уведомления для оверлея Android TV',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5934D399"
+        android:strokeWidth="3"
+        android:pathData="M32,8 a24,24 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#10B981"
+        android:strokeWidth="4"
+        android:pathData="M32,17 a15,15 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#6EE7B7"
+        android:pathData="M32,26 a6,6 0 1,0 0.01,0 Z" />
+</vector>
 `,
     },
     {

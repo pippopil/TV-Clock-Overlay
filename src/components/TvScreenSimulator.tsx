@@ -3,14 +3,17 @@ import { BellOff, Check, Film, Play, SlidersHorizontal, Tv } from 'lucide-react'
 import {
   AlertItem,
   ClockSettings,
+  OVERLAY_CORNERS,
   REMOTE_DISMISS_KEYS,
   SimulatedTvApp,
   formatClockTime,
   formatCountdown,
   formatRussianDate,
   getNearestRunningTimer,
+  getOledPixelShiftOffset,
+  resolveAlertVisualBadge,
 } from '../utils/clockLogic';
-import { HomerDonutIcon } from './HomerDonutIcon';
+import { AlertBadgeIcon } from './AlertBadgeIcon';
 import { AppBrandIcon } from './AppBrandIcon';
 
 interface TvScreenSimulatorProps {
@@ -72,6 +75,41 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
     : 0;
 
   const clockFontClamp = `clamp(16px, 5vw, ${settings.clockFontSizePx}px)`;
+  const pixelShift = getOledPixelShiftOffset(
+    Math.floor(now.getTime() / 1000),
+    settings.oledPixelShift,
+    30
+  );
+  const alertVisual = activeAlert
+    ? resolveAlertVisualBadge(activeAlert.type, settings.alertIconStyle)
+    : null;
+  const activeCornerMeta = OVERLAY_CORNERS.find(
+    (c) => c.id === settings.overlayCorner
+  );
+
+  const overlayPositionStyle: React.CSSProperties = {
+    ...(settings.overlayCorner === 'top_left'
+      ? {
+          top: `${settings.edgePaddingPx + pixelShift.dy}px`,
+          left: `${settings.edgePaddingPx + pixelShift.dx}px`,
+        }
+      : settings.overlayCorner === 'bottom_left'
+        ? {
+            bottom: `${settings.edgePaddingPx - pixelShift.dy}px`,
+            left: `${settings.edgePaddingPx + pixelShift.dx}px`,
+          }
+        : settings.overlayCorner === 'bottom_right'
+          ? {
+              bottom: `${settings.edgePaddingPx - pixelShift.dy}px`,
+              right: `${settings.edgePaddingPx - pixelShift.dx}px`,
+            }
+          : {
+              top: `${settings.edgePaddingPx + pixelShift.dy}px`,
+              right: `${settings.edgePaddingPx - pixelShift.dx}px`,
+            }),
+    opacity: settings.opacityPercent / 100,
+    borderRadius: `${settings.cornerRadiusPx}px`,
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -300,9 +338,9 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-[#151C2B] border border-slate-800">
-                <div className="text-xs text-slate-400">Автозапуск ТВ</div>
-                <div className="text-sm font-semibold text-slate-100 mt-1">
-                  {settings.autostartOnBoot ? 'При загрузке системы' : 'Вручную'}
+                <div className="text-xs text-slate-400">Позиция / OLED-защита</div>
+                <div className="text-sm font-semibold text-slate-100 mt-1 truncate">
+                  {activeCornerMeta?.shortLabel} · {settings.oledPixelShift ? 'Сдвиг вкл' : 'Статично'}
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-[#151C2B] border border-slate-800">
@@ -336,32 +374,34 @@ export const TvScreenSimulator: React.FC<TvScreenSimulatorProps> = ({
           </div>
         )}
 
-        {/* SYSTEM_ALERT_WINDOW TOP-RIGHT FLOATING OVERLAY
+        {/* SYSTEM_ALERT_WINDOW FLOATING OVERLAY
             pointer-events-none simulates FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE */}
         {settings.overlayEnabled && (
           <div
             data-testid="tv-clock-overlay"
             data-alert-active={hasActiveAlert ? 'true' : 'false'}
-            style={{
-              top: `${settings.edgePaddingPx}px`,
-              right: `${settings.edgePaddingPx}px`,
-              opacity: settings.opacityPercent / 100,
-              borderRadius: `${settings.cornerRadiusPx}px`,
-            }}
-            className="pointer-events-none select-none absolute z-30 flex items-center gap-3 bg-[#0B0E14]/90 border border-white/15 px-3.5 py-2 shadow-xl backdrop-blur-sm transition-all duration-200 overflow-hidden"
+            data-corner={settings.overlayCorner}
+            data-oled-shift={settings.oledPixelShift ? 'true' : 'false'}
+            data-icon-kind={alertVisual?.iconKind ?? 'none'}
+            style={overlayPositionStyle}
+            className="pointer-events-none select-none absolute z-30 flex items-center gap-3 bg-[#0B0E14]/95 border border-white/20 px-3.5 py-2 shadow-2xl backdrop-blur-md transition-all duration-200 overflow-hidden"
           >
-            {/* Homer with pink donut visual-only alert indicator */}
-            {hasActiveAlert && activeAlert && (
+            {/* Visual-only alert badge indicator (different icon/style by alert type or user choice) */}
+            {hasActiveAlert && activeAlert && alertVisual && (
               <div
                 data-testid="homer-donut-alert"
                 className="flex items-center gap-2 pr-2.5 border-r border-white/15"
               >
-                <HomerDonutIcon
+                <AlertBadgeIcon
+                  kind={alertVisual.iconKind}
                   size={settings.donutIconSizePx}
                   animated
                   className="max-w-[11vw] max-h-[11vw] sm:max-w-none sm:max-h-none shrink-0"
                 />
-                <div className="flex flex-col max-w-[140px]">
+                <div className="flex flex-col max-w-[150px]">
+                  <span className={`text-[10px] font-semibold uppercase tracking-wide ${alertVisual.accentTextClass}`}>
+                    {alertVisual.typeTag}
+                  </span>
                   <span className="text-xs font-semibold text-amber-300 truncate">
                     {activeAlert.title}
                   </span>

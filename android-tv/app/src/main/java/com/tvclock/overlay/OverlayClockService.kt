@@ -54,11 +54,24 @@ class OverlayClockService : Service() {
     private var dateText: TextView? = null
     private var donutBadge: LinearLayout? = null
     private var donutImage: ImageView? = null
+    private var alertTypeLabel: TextView? = null
     private var alertLabel: TextView? = null
     private var timerContainer: LinearLayout? = null
     private var timerRemainingText: TextView? = null
     private var timerProgressBar: ProgressBar? = null
     private var pulseAnimator: ObjectAnimator? = null
+    private var oledShiftTick: Int = 0
+
+    private val pixelShiftOrbit = listOf(
+        Pair(0, 0),
+        Pair(2, 0),
+        Pair(3, 2),
+        Pair(2, 3),
+        Pair(0, 3),
+        Pair(-2, 2),
+        Pair(-3, 0),
+        Pair(-2, -2)
+    )
 
     private val handler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
@@ -85,9 +98,26 @@ class OverlayClockService : Service() {
                 updateClockAndAlerts()
             }
             ACTION_DISMISS_ALERT -> dismissActiveVisualAlerts()
-            ACTION_TEST_ALERT -> showVisualAlert("Тест напоминания")
+            ACTION_TEST_ALERT -> {
+                val type = intent.getStringExtra("alert_type") ?: "timer"
+                val title = intent.getStringExtra("alert_title") ?: if (type == "alarm") "Утренний будильник" else "Тест напоминания"
+                showVisualAlert(title, type)
+            }
         }
         return START_STICKY
+    }
+
+    private fun resolveOverlayGravity(corner: String): Int = when (corner) {
+        "top_left" -> Gravity.TOP or Gravity.START
+        "bottom_left" -> Gravity.BOTTOM or Gravity.START
+        "bottom_right" -> Gravity.BOTTOM or Gravity.END
+        else -> Gravity.TOP or Gravity.END
+    }
+
+    private fun currentPixelShift(): Pair<Int, Int> {
+        if (!prefs.oledPixelShift) return Pair(0, 0)
+        val step = (oledShiftTick / 30) % pixelShiftOrbit.size
+        return pixelShiftOrbit[step]
     }
 
     private fun attachOverlayIfPermitted() {
@@ -98,6 +128,7 @@ class OverlayClockService : Service() {
         dateText = view.findViewById(R.id.tv_overlay_date)
         donutBadge = view.findViewById(R.id.donut_alert_container)
         donutImage = view.findViewById(R.id.iv_homer_donut)
+        alertTypeLabel = view.findViewById(R.id.tv_alert_type)
         alertLabel = view.findViewById(R.id.tv_alert_label)
         timerContainer = view.findViewById(R.id.timer_progress_container)
         timerRemainingText = view.findViewById(R.id.tv_timer_remaining)
@@ -113,7 +144,7 @@ class OverlayClockService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
+            gravity = resolveOverlayGravity(prefs.overlayCorner)
             x = prefs.edgePaddingPx
             y = prefs.edgePaddingPx
         }
@@ -146,9 +177,16 @@ class OverlayClockService : Service() {
         bgDrawable.cornerRadius = prefs.cornerRadiusDp * density
         view.background = bgDrawable
 
+        updateOverlayLayoutPosition()
+    }
+
+    private fun updateOverlayLayoutPosition() {
+        val view = overlayView ?: return
         val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.x = prefs.edgePaddingPx
-        lp.y = prefs.edgePaddingPx
+        val (shiftX, shiftY) = currentPixelShift()
+        lp.gravity = resolveOverlayGravity(prefs.overlayCorner)
+        lp.x = (prefs.edgePaddingPx + shiftX).coerceAtLeast(0)
+        lp.y = (prefs.edgePaddingPx + shiftY).coerceAtLeast(0)
         windowManager.updateViewLayout(view, lp)
     }
 
@@ -163,10 +201,16 @@ class OverlayClockService : Service() {
         clockText?.text = SimpleDateFormat(pattern, Locale("ru")).format(now)
         dateText?.text = SimpleDateFormat("EE, d MMM", Locale("ru")).format(now)
 
+        // Защита OLED от выгорания: мягкий сдвиг позиции каждые 30 секунд
+        oledShiftTick += 1
+        if (prefs.oledPixelShift && oledShiftTick % 30 == 0) {
+            updateOverlayLayoutPosition()
+        }
+
         // Тихая проверка таймеров, будильников и напоминаний (без звука!)
-        val newlyFiredTitle = prefs.tickAlerts(now)
-        if (newlyFiredTitle != null) {
-            showVisualAlert(newlyFiredTitle)
+        val newlyFiredAlert = prefs.tickAlerts(now)
+        if (newlyFiredAlert != null) {
+            showVisualAlert(newlyFiredAlert.title, newlyFiredAlert.type)
         } else if (!prefs.hasAnyTriggeredAlert() && isAlertActive) {
             hideVisualAlert()
         }
@@ -185,10 +229,46 @@ class OverlayClockService : Service() {
         }
     }
 
-    fun showVisualAlert(title: String) {
+    fun showVisualAlert(title: String, alertType: String = "timer") {
         isAlertActive = true
         donutBadge?.visibility = View.VISIBLE
         alertLabel?.text = title
+
+        val resolvedKind = when (prefs.alertIconStyle) {
+            "homer_donut" -> "homer_donut"
+            "neon_bell" -> "neon_bell"
+            "minimal_pulse" -> "minimal_pulse"
+            else -> when (alertType) {
+                "alarm" -> "neon_bell"
+                "reminder" -> "reminder_star"
+                else -> "homer_donut"
+            }
+        }
+
+        val iconRes = when (resolvedKind) {
+            "neon_bell" -> R.drawable.ic_alarm_bell
+            "reminder_star" -> R.drawable.ic_reminder_star
+            "minimal_pulse" -> R.drawable.ic_minimal_ring
+            else -> R.drawable.ic_homer_donut
+        }
+        donutImage?.setImageResource(iconRes)
+
+        alertTypeLabel?.text = when (alertType) {
+            "alarm" -> "БУДИЛЬНИК"
+            "reminder" -> "НАПОМИНАНИЕ"
+            else -> "ТАЙМЕР"
+        }
+        alertTypeLabel?.setTextColor(
+            Color.parseColor(
+                when (resolvedKind) {
+                    "neon_bell" -> "#FBBF24"
+                    "reminder_star" -> "#22D3EE"
+                    "minimal_pulse" -> "#34D399"
+                    else -> "#F472B6"
+                }
+            )
+        )
+
         if (pulseAnimator == null && donutImage != null) {
             pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
                 donutImage,
@@ -228,7 +308,7 @@ class OverlayClockService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("TV Часы активны")
-            .setContentText("Отображение времени в правом верхнем углу")
+            .setContentText("Часы поверх всех приложений · тихие уведомления")
             .setSmallIcon(R.drawable.ic_homer_donut)
             .setSilent(true)
             .build()

@@ -135,9 +135,17 @@ export const TvRemoteControl: React.FC<TvRemoteControlProps> = ({
       {/* Dedicated Extra Keys (Red / Stop / F12) */}
       <div className="pt-2 border-t border-slate-800/90 flex flex-col gap-2">
         <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
-          <span>Кнопки сброса:</span>
-          <span className="text-slate-300 font-medium truncate">
-            {activeKeyMeta?.shortLabel}
+          <span>Сброс уведомления:</span>
+          <span
+            className={`font-medium truncate ${
+              configuredDismissKey === 'ANY_KEY' && hasActiveAlert
+                ? 'text-pink-300'
+                : 'text-slate-300'
+            }`}
+          >
+            {configuredDismissKey === 'ANY_KEY' && hasActiveAlert
+              ? 'Любая кнопка на пульте'
+              : activeKeyMeta?.shortLabel}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-2">

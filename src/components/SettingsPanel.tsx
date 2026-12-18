@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { BellOff, Plus, Trash2, Zap } from 'lucide-react';
 import {
+  ALERT_ICON_STYLES,
   ALERT_PRESETS,
+  AlertIconStyle,
   AlertItem,
   AlertPresetId,
   AlertType,
   ClockSettings,
+  OVERLAY_CORNERS,
+  OverlayCorner,
   REMOTE_DISMISS_KEYS,
   RemoteDismissKey,
   formatCountdown,
 } from '../utils/clockLogic';
+import { AlertBadgeIcon } from './AlertBadgeIcon';
 
 interface SettingsPanelProps {
   settings: ClockSettings;
@@ -372,6 +377,56 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           />
         </label>
 
+        <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+          <div>
+            <span className="text-sm text-slate-200 block">
+              Защита OLED от выгорания
+            </span>
+            <span className="text-[11px] text-slate-400 block">
+              Плавный сдвиг часов на ±3 px каждые 30 сек
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.oledPixelShift}
+            onChange={(e) =>
+              onUpdateSettings({ oledPixelShift: e.target.checked })
+            }
+            className="w-4 h-4 accent-amber-500 shrink-0"
+          />
+        </label>
+
+        {/* Screen Corner Position 2x2 Selector */}
+        <div className="flex flex-col gap-1.5 pt-1">
+          <span className="text-xs text-slate-400">
+            Угол экрана для часов
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {OVERLAY_CORNERS.map((corner) => {
+              const selected = settings.overlayCorner === corner.id;
+              return (
+                <button
+                  key={corner.id}
+                  type="button"
+                  data-testid={`corner-btn-${corner.id}`}
+                  onClick={() =>
+                    onUpdateSettings({
+                      overlayCorner: corner.id as OverlayCorner,
+                    })
+                  }
+                  className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-amber-500/15 border-amber-500/60 text-amber-200'
+                      : 'bg-[#0B0E14] border-slate-800 hover:border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {corner.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid grid-cols-3 gap-2 pt-1">
           <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
             <input
@@ -434,7 +489,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <label htmlFor="donut-size-range" className="text-slate-400">
-              Размер иконки Гомера с пончиком
+              Размер иконки уведомления
             </label>
             <span className="font-mono tabular-nums text-slate-200">
               {settings.donutIconSizePx} px
@@ -506,7 +561,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <label htmlFor="padding-range" className="text-slate-400">
-              Отступ от правого верхнего края (Overscan)
+              Отступ от края экрана (Overscan)
             </label>
             <span className="font-mono tabular-nums text-slate-200">
               {settings.edgePaddingPx} px
@@ -524,6 +579,79 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             }
             className="w-full accent-amber-500"
           />
+        </div>
+      </section>
+
+      {/* Section 2b: Alert Icon Style (Timer vs Alarm vs Reminder) */}
+      <section className="bg-[#121722] border border-slate-800 rounded-2xl p-5 flex flex-col gap-3">
+        <div>
+          <h2 className="text-base font-display font-semibold text-slate-100">
+            Значки и стиль уведомлений
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Выберите разные иконки для таймеров, будильников и напоминаний или единый стиль.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {ALERT_ICON_STYLES.map((styleMeta) => {
+            const selected = settings.alertIconStyle === styleMeta.id;
+            return (
+              <label
+                key={styleMeta.id}
+                data-testid={`alert-style-${styleMeta.id}`}
+                className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${
+                  selected
+                    ? 'bg-amber-500/10 border-amber-500/50'
+                    : 'bg-[#0B0E14] border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="alert-icon-style"
+                  value={styleMeta.id}
+                  checked={selected}
+                  onChange={() =>
+                    onUpdateSettings({
+                      alertIconStyle: styleMeta.id as AlertIconStyle,
+                    })
+                  }
+                  className="mt-0.5 accent-amber-500"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-100">
+                      {styleMeta.label}
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {styleMeta.id === 'auto_by_type' ? (
+                        <>
+                          <AlertBadgeIcon kind="homer_donut" size={18} animated={false} />
+                          <AlertBadgeIcon kind="neon_bell" size={18} animated={false} />
+                          <AlertBadgeIcon kind="reminder_star" size={18} animated={false} />
+                        </>
+                      ) : (
+                        <AlertBadgeIcon
+                          kind={
+                            styleMeta.id === 'neon_bell'
+                              ? 'neon_bell'
+                              : styleMeta.id === 'minimal_pulse'
+                                ? 'minimal_pulse'
+                                : 'homer_donut'
+                          }
+                          size={18}
+                          animated={false}
+                        />
+                      )}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {styleMeta.description}
+                  </div>
+                </div>
+              </label>
+            );
+          })}
         </div>
       </section>
 
